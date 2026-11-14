@@ -1,2 +1,8 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Keep the store package to just the extension itself:
+# git archive --format=zip -o keyra-extension.zip HEAD
+docs/ export-ignore
+README.md export-ignore
+.gitattributes export-ignore

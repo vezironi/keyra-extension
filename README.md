@@ -15,6 +15,8 @@ The extension talks only to the Keyra app on your computer. No cloud, no sync se
 ![Version](https://img.shields.io/badge/version-0.1.0-111?style=flat-square)
 ![No build step](https://img.shields.io/badge/build-none-111?style=flat-square)
 
+[![Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-install-111?style=flat-square&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/keyra/gjffghmmielhahajjgildpkpdpeikiha)
+
 <img src="docs/screenshots/keyra-screenshot-1.png" alt="The Keyra popup showing vault search over a sign-in page" width="820">
 
 </div>
@@ -105,19 +107,21 @@ You can change them at `chrome://extensions/shortcuts` (or `about:addons` → �
 > [!NOTE]
 > The extension needs the [Keyra desktop app](https://github.com/vezironi/keyra-app) running on the same computer.
 
-### 1. Load the extension
+### 1. Install the extension
 
-There's no build step: the repo is the extension.
+**Chrome, Edge, Brave, Opera, Vivaldi** — install the published build from the [Chrome Web Store](https://chromewebstore.google.com/detail/keyra/gjffghmmielhahajjgildpkpdpeikiha).
+
+To run the extension from source instead, there is no build step: the repo is the extension.
 
 ```bash
 git clone https://github.com/vezironi/keyra-extension.git
 ```
 
-**Chrome, Edge, Brave, Opera, Vivaldi**
+**Chrome, Edge, Brave, Opera, Vivaldi (from source)**
 1. Open `chrome://extensions` and turn on **Developer mode**.
 2. Click **Load unpacked** and pick the `keyra-extension` folder.
 
-**Firefox (121+)**
+**Firefox (121+)** — not published to Add-ons yet; load it from source.
 1. Open `about:debugging#/runtime/this-firefox`.
 2. Click **Load Temporary Add-on…** and pick `manifest.json`.
 
@@ -174,6 +178,45 @@ keyra-extension/
 | `favicon` | Site icons in the popup |
 | `http://127.0.0.1:47390/*` | Talk to the Keyra app |
 | `http://*/*`, `https://*/*` | Show the in-field menu and fill on websites |
+
+## Packaging for the stores
+
+Both stores want `manifest.json` at the **root** of the zip, so never compress the `keyra-extension` folder itself — that buries the manifest one level down and the upload is rejected with *manifest.json is not found*. `git archive` gets the layout right and drops `docs/` and `README.md` via `export-ignore`:
+
+```bash
+git archive --format=zip -o ../keyra-extension.zip HEAD
+```
+
+Avoid PowerShell's `Compress-Archive`: on Windows PowerShell 5.1 it writes subfolder entries as `src\popup.js` with backslashes, which browsers cannot read.
+
+Check the package against Mozilla's validator before uploading, and pin the major version — older linters report the data collection property as *reserved* and miss what AMO now enforces:
+
+```bash
+npx addons-linter@10 keyra-extension.zip
+```
+
+Expect **0 errors and 9 warnings**, all of them safe:
+
+| Warning | Why it is expected |
+|---|---|
+| `MANIFEST_PERMISSIONS` (`favicon`) | Chrome-only permission; Firefox ignores it |
+| `BACKGROUND_SERVICE_WORKER_IGNORED` | Chrome's entry point; Firefox uses `background.scripts` |
+| `KEY_FIREFOX_UNSUPPORTED_BY_MIN_VERSION` | `data_collection_permissions` needs Firefox 140, and `strict_min_version` stays at 121 so older Firefox is still supported |
+| `KEY_FIREFOX_ANDROID_UNSUPPORTED_BY_MIN_VERSION` | Same key on Android, which needs 142 |
+| `UNSAFE_VAR_ASSIGNMENT` (×5) | Every `innerHTML` value is a static SVG from the `ICON` map; vault and page data always go through `textContent` |
+
+## Data collection declaration
+
+AMO requires `browser_specific_settings.gecko.data_collection_permissions` for new submissions. Keyra declares the data it hands to the desktop app over the local bridge:
+
+| Declared | What it covers |
+|---|---|
+| `authenticationInfo` | Usernames and passwords sent with `check`, `save` and `update` |
+| `websiteActivity` | The active tab's URL sent with `logins` and `check` |
+| `financialAndPaymentInfo` | Card details for card autofill |
+| `personallyIdentifyingInfo` | Identity fields for identity autofill |
+
+All of it travels only to `http://127.0.0.1:47390` on the same computer. Nothing reaches our servers or any third party — Keyra has no servers.
 
 ## Related
 
