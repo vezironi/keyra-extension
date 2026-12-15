@@ -31,7 +31,7 @@
       "all_frames": true
     }
   ],
-  "permissions": ["storage", "tabs", "contextMenus", "webNavigation", "clipboardWrite", "favicon", "alarms"],
+  "permissions": ["storage", "tabs", "contextMenus", "webNavigation", "clipboardWrite", "favicon", "alarms", "unlimitedStorage"],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self';"
   },

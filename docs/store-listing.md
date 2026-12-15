@@ -19,30 +19,47 @@ The manifest's description, at most 132 characters:
 
 ### Full description
 
-> Keyra fills your logins, saves new ones and creates strong passwords, right on the page.
+> Keyra fills in your passwords, saves new logins and generates strong passwords as you browse. Sign in with your Keyra account to use your vault in the browser on its own, or connect the extension to the Keyra desktop app on your computer.
+>
+> Important: you need a Keyra account or the Keyra desktop app. Accounts are created in the app, so install Keyra first if you're new.
 >
 > TWO WAYS TO USE IT
-> • Keyra account: sign in and use your vault without the desktop app. It syncs across your devices, end-to-end encrypted, and also opens offline.
-> • Keyra app: connect to the app running on your computer. Logins come from the app over the local address 127.0.0.1.
+>
+> • With a Keyra account: Your vault syncs across your devices with end-to-end encryption. The desktop app doesn't have to be running, and your vault also opens offline.
+> • With the Keyra app: The extension asks the app on your computer for your logins over a local address (127.0.0.1) and stores no copy of your vault.
 >
 > WHAT IT DOES
-> • Fills usernames, passwords and two-step codes, also on two-step sign-in pages
-> • Offers to save a login when you sign in or sign up, and to update a changed password
-> • Generates passwords and PINs and fills them into sign-up forms
-> • Searches logins, cards and identities from the toolbar
-> • Fills payment and address forms
-> • Keyboard shortcuts and a right-click menu
-> • English and Turkish
 >
-> PRIVACY
-> • With an account, your vault is encrypted in your browser before it is sent. The server can't read its contents and never gets your master password.
-> • The server does see your email address, your devices' names, IP address, and the size, number and change times of your encrypted records.
-> • The hosted server uses outside providers for hosting, the database, abuse limits and email. They may process this data abroad; the email provider gets your address and the messages. The privacy policy lists them.
-> • With the app, you approve the connection with a matching code, and the extension stores no copy of your vault.
+> • Autofill in the field: Click into a login field and Keyra shows the saved logins for that site. Pick one and it fills your username, password and 2FA code. It also works on two-step sign-in pages that ask for the username and the password on separate screens.
+> • Offers to save logins: When you sign in or create an account, Keyra offers to save the login. If you change a password, it offers to update the saved one. You can turn this off for any site with "Never for this site".
+> • Strong password generator: Create unique passwords from 8 to 64 characters or PINs from 4 to 12 digits, with a strength meter. On sign-up forms, Keyra fills the password and confirm fields together.
+> • Cards and identities: Fill payment and address forms, including card fields that sit inside payment provider frames.
+> • Quick access popup: See the logins for the current site, search your logins, cards and identities, and copy usernames, passwords or 2FA codes in one click.
+> • Keyboard shortcuts: Ctrl+Shift+Y opens Keyra, Ctrl+Shift+L fills the login, Ctrl+Shift+9 generates and fills a password. You can also use the right-click menu, and the toolbar badge shows how many logins are saved for the site.
+>
+> PRIVACY AND SECURITY
+>
+> • Encrypted before it leaves: With an account, your vault is encrypted in your browser before it is sent. The server can't read its contents and never gets your master password.
+> • What the server does see: Your email address, your devices' names, IP address, and the number, size and change times of your encrypted records. The hosted server uses outside providers for hosting, the database, abuse limits and email, and they may process this data abroad. The privacy policy has the details.
+> • Locks by itself: With an account, the vault locks after 5, 10, 30 or 60 minutes without activity, or when the browser closes. With the app, it locks when the app locks.
+> • You approve the app connection: Pairing asks you to confirm a matching code in the Keyra app, and you can remove the connection at any time.
+> • Hidden from websites: Keyra's in-page menus run in a closed shadow DOM that web pages can't read. Lists never include passwords. A password is sent only for the single login you choose to fill.
 > • No ads, no analytics, no sale of data.
 >
+> GETTING STARTED
+>
+> With a Keyra account:
+> 1. Click the Keyra icon in your toolbar and choose "Sign in with your Keyra account".
+> 2. Enter your email and master password, and the 6-digit code if you use two-step verification.
+>
+> With the Keyra app:
+> 1. Open the Keyra app and unlock it.
+> 2. In Keyra, go to Settings → Browser and allow the browser extension.
+> 3. Click the Keyra icon in your toolbar, choose "Connect to the app on this computer", then "Connect to Keyra", and approve the code in the app.
+>
 > GOOD TO KNOW
-> You need a Keyra account or the Keyra desktop app. Accounts are created and recovered in the app, which is also where you edit items and manage attachments and two-step verification. Nobody can reset a forgotten master password; the recovery kit from the app is the only way back.
+>
+> Editing items, attachments, two-step verification settings and account recovery are in the Keyra app. Nobody can reset a forgotten master password; the recovery kit from the app is the only way back.
 
 ### What's new in 0.2.0
 
@@ -63,6 +80,7 @@ The manifest's description, at most 132 characters:
 | Permission | Justification |
 |---|---|
 | `storage` | Stores settings, the pairing with the desktop app, and the signed-in account with its encrypted data. While unlocked, the vault key is kept in `storage.session`, in memory only and closed to web pages. The last 20 generated passwords are kept there too, also while locked, until the user clears them, signs out of the account or closes the browser. |
+| `unlimitedStorage` | Keeps the browser from deleting the encrypted copy of the vault, and changes not sent to the server yet, when disk space runs low. |
 | `alarms` | Locks the vault after the chosen time, syncs about every 5 minutes while the vault is unlocked, and drops a sign-in whose two-step code was not entered within 5 minutes. |
 | `tabs` | Reads the active tab's address to find the logins for that site, show their number on the badge and fill them. |
 | `webNavigation` | Lists a tab's frames, so that a login is filled only in frames of the same site, and card fields in payment frames are found. |
@@ -125,30 +143,47 @@ Manifest'teki açıklama, en çok 132 karakter:
 
 ### Tam açıklama
 
-> Keyra girişlerini doldurur, yenilerini kaydeder ve güçlü parolalar üretir; hepsi sayfanın üzerinde.
+> Keyra sen gezinirken parolalarını doldurur, yeni girişleri kaydeder ve güçlü parolalar üretir. Keyra hesabınla giriş yapıp kasanı doğrudan tarayıcıda kullanabilir veya eklentiyi bilgisayarındaki Keyra masaüstü uygulamasına bağlayabilirsin.
+>
+> Önemli: Keyra hesabı veya Keyra masaüstü uygulaması gerekir. Hesap uygulamada açılır; Keyra'yı ilk kez kullanıyorsan önce uygulamayı kur.
 >
 > İKİ KULLANIM YOLU
-> • Keyra hesabı: Giriş yap, kasanı masaüstü uygulaması olmadan kullan. Kasan cihazların arasında uçtan uca şifreli olarak senkronize edilir, çevrimdışıyken de açılır.
-> • Keyra uygulaması: Bilgisayarında çalışan uygulamaya bağlan. Girişler uygulamadan, 127.0.0.1 yerel adresi üzerinden gelir.
+>
+> • Keyra hesabıyla: Kasan cihazların arasında uçtan uca şifreli olarak senkronize edilir. Masaüstü uygulamasının çalışması gerekmez, kasan çevrimdışıyken de açılır.
+> • Keyra uygulamasıyla: Eklenti, girişlerini bilgisayarındaki uygulamadan yerel bir adres (127.0.0.1) üzerinden ister ve kasanın bir kopyasını saklamaz.
 >
 > NELER YAPAR
-> • Kullanıcı adını, parolayı ve iki adımlı doğrulama kodunu doldurur; iki adımlı giriş sayfalarında da çalışır
-> • Giriş yaptığında veya kaydolduğunda girişi kaydetmeyi, parola değiştiğinde güncellemeyi önerir
-> • Parola ve PIN üretir, kayıt formlarına doldurur
-> • Girişleri, kartları ve kimlikleri araç çubuğundan arar
-> • Ödeme ve adres formlarını doldurur
-> • Klavye kısayolları ve sağ tık menüsü
-> • Türkçe ve İngilizce
 >
-> GİZLİLİK
-> • Hesapla kullanırken kasan gönderilmeden önce tarayıcında şifrelenir. Sunucu içeriğini okuyamaz, ana parolan sunucuya hiç gitmez.
-> • Sunucu e-posta adresini, cihazlarının adını, IP adresini ve şifreli kayıtlarının sayısını, boyutunu ve değişme zamanını görür.
-> • Sunucu; barındırma, veritabanı, kötüye kullanım sınırları ve e-posta için dış hizmet sağlayıcılar kullanır. Bu verileri yurt dışında işleyebilirler; e-posta sağlayıcısı adresini ve gönderilen iletileri alır. Liste gizlilik politikasındadır.
-> • Uygulamayla kullanırken bağlantıyı eşleşen bir kodla sen onaylarsın; eklenti kasanın bir kopyasını saklamaz.
+> • Alanda otomatik doldurma: Bir giriş alanına tıkla, Keyra o site için kayıtlı girişleri göstersin. Birini seçince kullanıcı adını, parolanı ve 2FA kodunu doldurur. Kullanıcı adını ve parolayı ayrı ekranlarda soran iki adımlı sayfalarda da çalışır.
+> • Girişleri kaydetmeyi önerir: Giriş yaptığında veya hesap açtığında girişi kaydetmeyi, parolanı değiştirdiğinde kayıtlı olanı güncellemeyi önerir. Bunu istediğin sitede "Bu sitede asla" ile kapatabilirsin.
+> • Güçlü parola üretici: 8-64 karakterlik benzersiz parolalar veya 4-12 haneli PIN'ler oluştur, gücünü göstergeden gör. Kayıt formlarında parola ve parola tekrarı alanlarını birlikte doldurur.
+> • Kartlar ve kimlikler: Ödeme ve adres formlarını doldurur; ödeme sağlayıcısının çerçevesindeki kart alanlarında da çalışır.
+> • Hızlı erişim penceresi: Bulunduğun sitenin girişlerini gör, girişlerinde, kartlarında ve kimliklerinde ara, kullanıcı adını, parolayı veya 2FA kodunu tek tıkla kopyala.
+> • Klavye kısayolları: Ctrl+Shift+Y Keyra'yı açar, Ctrl+Shift+L girişi doldurur, Ctrl+Shift+9 parola üretip doldurur. Sağ tık menüsünü de kullanabilirsin; araç çubuğundaki rozet o site için kaç giriş kayıtlı olduğunu gösterir.
+>
+> GİZLİLİK VE GÜVENLİK
+>
+> • Gönderilmeden önce şifrelenir: Hesapla kullanırken kasan, gönderilmeden önce tarayıcında şifrelenir. Sunucu içeriğini okuyamaz, ana parolan sunucuya hiç gitmez.
+> • Sunucunun gördükleri: E-posta adresin, cihazlarının adı, IP adresin ve şifreli kayıtlarının sayısı, boyutu ve değişme zamanı. Sunucu; barındırma, veritabanı, kötüye kullanım sınırları ve e-posta için dış hizmet sağlayıcılar kullanır, bunlar verileri yurt dışında işleyebilir. Ayrıntılar gizlilik politikasındadır.
+> • Kendiliğinden kilitlenir: Hesapla kullanırken kasa 5, 10, 30 veya 60 dakika işlem yapılmayınca ya da tarayıcı kapanınca kilitlenir. Uygulamayla kullanırken uygulama kilitlenince kilitlenir.
+> • Uygulama bağlantısını sen onaylarsın: Eşleşme sırasında aynı kodu Keyra uygulamasında onaylarsın, bağlantıyı istediğin zaman kaldırabilirsin.
+> • Web sitelerinden gizlidir: Keyra'nın sayfa içi menüleri, web sayfalarının okuyamadığı kapalı bir shadow DOM içinde çalışır. Listelerde parola bulunmaz. Yalnızca doldurmayı seçtiğin girişin parolası gönderilir.
 > • Reklam yok, analiz yok, veri satışı yok.
 >
+> BAŞLARKEN
+>
+> Keyra hesabıyla:
+> 1. Araç çubuğundaki Keyra simgesine tıkla ve "Keyra hesabınla giriş yap" seçeneğini seç.
+> 2. E-postanı ve ana parolanı, iki adımlı doğrulama kullanıyorsan 6 haneli kodu da gir.
+>
+> Keyra uygulamasıyla:
+> 1. Keyra uygulamasını aç ve kilidini aç.
+> 2. Keyra'da Ayarlar → Tarayıcı bölümünden tarayıcı eklentisine izin ver.
+> 3. Araç çubuğundaki Keyra simgesine tıkla, "Bilgisayardaki uygulamaya bağlan" seçeneğini, ardından "Keyra'ya bağlan" düğmesini seç ve kodu uygulamada onayla.
+>
 > BİLMEN GEREKENLER
-> Keyra hesabı veya Keyra masaüstü uygulaması gerekir. Hesap açma ve kurtarma uygulamada yapılır; kayıtları düzenleme, ek dosyalar ve iki adımlı doğrulama ayarları da oradadır. Unutulan ana parolayı kimse sıfırlayamaz; tek yol uygulamadan aldığın kurtarma kitidir.
+>
+> Kayıt düzenleme, ek dosyalar, iki adımlı doğrulama ayarları ve hesap kurtarma Keyra uygulamasındadır. Unutulan ana parolayı kimse sıfırlayamaz; tek yol uygulamadan aldığın kurtarma kitidir.
 
 ### 0.2.0 sürümündeki yenilikler
 
@@ -169,6 +204,7 @@ Manifest'teki açıklama, en çok 132 karakter:
 | İzin | Gerekçe |
 |---|---|
 | `storage` | Ayarları, masaüstü uygulamasıyla eşleşmeyi ve giriş yapılmış hesabı şifreli verileriyle birlikte saklar. Kilit açıkken kasa anahtarı `storage.session` içinde, yalnızca bellekte ve web sayfalarına kapalı olarak durur. Üretilen son 20 parola da orada tutulur, kilitliyken de; kullanıcı listeyi temizleyince, hesaptan çıkınca veya tarayıcı kapanınca silinir. |
+| `unlimitedStorage` | Disk alanı azaldığında tarayıcının kasanın şifreli kopyasını ve henüz sunucuya gönderilmemiş değişiklikleri silmesini önler. |
 | `alarms` | Kasayı seçilen süre sonunda kilitler, kilit açıkken yaklaşık 5 dakikada bir senkronize eder ve iki adımlı doğrulama kodu 5 dakika içinde girilmeyen girişi iptal eder. |
 | `tabs` | Etkin sekmenin adresini okuyarak o sitenin girişlerini bulur, sayısını simgede gösterir ve doldurur. |
 | `webNavigation` | Sekmedeki çerçeveleri listeler; böylece giriş yalnızca aynı sitenin çerçevelerine doldurulur ve ödeme çerçevelerindeki kart alanları bulunur. |

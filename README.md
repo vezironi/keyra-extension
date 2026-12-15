@@ -282,6 +282,7 @@ KEYRA_E2E_SERVER=http://127.0.0.1:18787 KEYRA_E2E_MAILBOX=<data folder>/mail.jso
 | Permission | Why |
 |---|---|
 | `storage` | Settings, the pairing with the app, and the signed-in account with its encrypted data |
+| `unlimitedStorage` | Keep the browser from deleting the encrypted vault copy, and changes not sent yet, when disk space runs low |
 | `alarms` | Lock the vault on time, sync about every 5 minutes while unlocked, drop an unfinished two-step sign-in |
 | `tabs`, `webNavigation` | Know which site and frames to fill |
 | `contextMenus` | Right-click **Fill login** / **Generate password** |

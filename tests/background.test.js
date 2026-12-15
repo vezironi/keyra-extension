@@ -500,10 +500,10 @@ test("self test: account and sync steps, every key has a text in both languages"
   }
 });
 
-test("manifest: only the alarms permission is new, the content policy is explicit", () => {
+test("manifest: only alarms and unlimitedStorage are new permissions, the content policy is explicit", () => {
   const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
   assert.equal(manifest.version, "0.2.0");
   // Firefox's default also upgrades http://127.0.0.1, where the desktop app listens.
   assert.deepEqual(manifest.content_security_policy, { extension_pages: "script-src 'self'; object-src 'self';" });
-  assert.deepEqual(manifest.permissions, ["storage", "tabs", "contextMenus", "webNavigation", "clipboardWrite", "favicon", "alarms"]);
+  assert.deepEqual(manifest.permissions, ["storage", "tabs", "contextMenus", "webNavigation", "clipboardWrite", "favicon", "alarms", "unlimitedStorage"]);
 });
