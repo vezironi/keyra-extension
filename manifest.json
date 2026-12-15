@@ -32,6 +32,9 @@
     }
   ],
   "permissions": ["storage", "tabs", "contextMenus", "webNavigation", "clipboardWrite", "favicon", "alarms"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self';"
+  },
   "host_permissions": ["http://127.0.0.1:47390/*", "http://*/*", "https://*/*"],
   "commands": {
     "_execute_action": {

@@ -63,6 +63,7 @@ beforeEach(async () => {
 test("state: choose, then the account; the session is closed to pages", async () => {
   assert.deepEqual(await popup("state"), { mode: null, state: "choose", pairing: null, pairingCode: null, account: null, account2fa: null });
   assert.equal(session.accessLevel, "TRUSTED_CONTEXTS");
+  assert.equal(local.accessLevel, "TRUSTED_CONTEXTS");
   assert.deepEqual(await signIn(), { status: "done" });
   await popup("sync");
   const r = await popup("state");
@@ -149,7 +150,7 @@ test("user actions restart the auto-lock, polling and pages do not", async () =>
   assert.equal((await send({ type: "fillFromMenu", id: item.id }, page)).result.password, "p0");
   assert.ok(last() >= start + 2 * MINUTE);
   skew = 3 * MINUTE;
-  assert.deepEqual((await send({ type: "pendingAction", action: "save" }, page)).result, { done: "saved" });
+  assert.deepEqual((await send({ type: "pendingAction", action: "save", at: session.data["pending:1"].at }, page)).result, { done: "saved" });
   assert.ok(last() >= start + 3 * MINUTE);
   skew = 4 * MINUTE;
   chrome.commands.onCommand.emit("autofill", tab);
@@ -261,6 +262,69 @@ test("a shorter auto-lock applies at once, the alarm locks too", async () => {
   chrome.alarms.onAlarm.emit({ name: "keyra-lock" });
   await settled();
   assert.deepEqual(session.data, {});
+});
+
+/** Signs in on the page; resolves to what the save bar gets. */
+async function captured(password) {
+  await send({ type: "capture", username: "bob", password }, page);
+  return session.data["pending:1"];
+}
+const act = async (action, at) => (await send({ type: "pendingAction", action, at }, page)).result;
+
+test("a save bar acts only on the login it shows", async () => {
+  seedSignedIn();
+  const old = await captured("first");
+  skew = 1;
+  const now = await captured("second");
+  assert.notEqual(old.at, now.at);
+  for (const action of ["save", "dismiss", "never"]) {
+    for (const at of [old.at, undefined]) {
+      assert.deepEqual(await act(action, at), { done: "gone" }, action);
+      assert.deepEqual(session.data["pending:1"], now, action);
+    }
+  }
+  assert.equal(local.data.settings?.never, undefined);
+  assert.equal((await popup("items")).logins.length, 0);
+  assert.deepEqual(await act("save", now.at), { done: "saved" });
+  assert.equal(session.data["pending:1"], undefined);
+  for (const action of ["save", "dismiss", "never"]) assert.deepEqual(await act(action, now.at), { done: "gone" });
+});
+
+test("an answer to the save bar leaves a login captured meanwhile", async () => {
+  for (const action of ["save", "dismiss", "never"]) {
+    local.data = {};
+    seedSignedIn();
+    const old = await captured(`old-${action}`);
+    let newer;
+    session.after = async (op, key) => {
+      if (op !== "get" || key !== "pending:1") return;
+      session.after = null;
+      newer = { ...old, password: "newer", at: old.at + 1 };
+      session.data["pending:1"] = newer;
+    };
+    await act(action, old.at);
+    assert.deepEqual(session.data["pending:1"], newer, action);
+  }
+});
+
+test("only frames of the tab's own site can have a username remembered", async () => {
+  const remember = (url) => send({ type: "rememberUsername", username: "eve" }, { ...page, url });
+  await remember("https://ads.test/frame");
+  assert.equal(session.data["user:1"], undefined);
+  await remember("https://login.example.com/frame");
+  assert.equal(session.data["user:1"].username, "eve");
+});
+
+test("a lock and a sign-out forget which sign-ins were just seen", async () => {
+  seedSignedIn();
+  const first = await captured("typed");
+  skew = 1000;
+  assert.equal((await captured("typed")).at, first.at); // the same sign-in, seen twice
+  await popup("lock");
+  assert.notEqual((await captured("typed")).at, first.at);
+  await popup("signOut", { force: true });
+  seedSignedIn();
+  assert.ok(await captured("typed"));
 });
 
 test("signing out forgets captured logins, also one being shown or checked", async () => {
@@ -436,8 +500,10 @@ test("self test: account and sync steps, every key has a text in both languages"
   }
 });
 
-test("manifest: only the alarms permission is new", () => {
+test("manifest: only the alarms permission is new, the content policy is explicit", () => {
   const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
   assert.equal(manifest.version, "0.2.0");
+  // Firefox's default also upgrades http://127.0.0.1, where the desktop app listens.
+  assert.deepEqual(manifest.content_security_policy, { extension_pages: "script-src 'self'; object-src 'self';" });
   assert.deepEqual(manifest.permissions, ["storage", "tabs", "contextMenus", "webNavigation", "clipboardWrite", "favicon", "alarms"]);
 });

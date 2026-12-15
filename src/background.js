@@ -8,6 +8,7 @@
 import * as account from "./lib/account/session.js";
 import { KeyraError, browserName, connectionState, errorText, getPairing, requestPairing, unpair } from "./lib/keyra.js";
 import { call, getMode, setMode } from "./lib/source.js";
+import { recent } from "./lib/recent.js";
 import { getSettings, setSettings } from "./lib/settings.js";
 import { generate } from "./lib/generator.js";
 import { sameSite, siteHost } from "./lib/domain.js";
@@ -22,9 +23,12 @@ const t = (key, ...subs) => chrome.i18n.getMessage(key, subs.map(String)) || key
 const codeOf = (e) => (e instanceof KeyraError ? e.code : "unknown");
 const isWeb = (url) => /^https?:/.test(url || "");
 
-// Vault keys live in session storage: never open it to content scripts. Missing in Firefox,
-// where it is always closed to them.
-void chrome.storage.session.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" });
+// Session storage holds the vault key, local storage the pairing's token and the account: closed
+// to content scripts, which use neither. Firefox may lack this; there only the session is always
+// closed to them.
+for (const area of [chrome.storage.session, chrome.storage.local]) {
+  area.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" }).catch(() => {});
+}
 
 // ---------------------------------------------------------------------------
 // Session storage helpers (survive service worker restarts, cleared with the browser).
@@ -72,6 +76,7 @@ function vaultChanged() {
 
 account.onSessionChange((what) => {
   if (what === "signedOut") signOuts++;
+  if (what === "signedOut" || what === "locked") recentCaptures.clear();
   vaultChanged();
 });
 
@@ -157,7 +162,8 @@ function toast(tabId, text) {
 // ---------------------------------------------------------------------------
 // Saving logins: content scripts report submitted credentials; the top frame shows the prompt.
 
-const recentCaptures = new Map();
+/** A submit is often seen twice (button click and form submit). The keys hold passwords. */
+const recentCaptures = recent(10_000);
 
 async function onCapture(sender, { username = "", password = "", currentPassword = "" }) {
   const before = signOuts;
@@ -174,10 +180,7 @@ async function onCapture(sender, { username = "", password = "", currentPassword
     if (remembered && remembered.host === host && Date.now() - remembered.at < USERNAME_TTL) username = remembered.username;
   }
 
-  // A submit is often seen twice (button click and form submit).
-  const key = `${tab.id}|${host}|${username}|${password}`;
-  if (Date.now() - (recentCaptures.get(key) || 0) < 10_000) return;
-  recentCaptures.set(key, Date.now());
+  if (before !== signOuts || !recentCaptures.add(`${tab.id}|${host}|${username}|${password}`)) return;
 
   let status;
   try {
@@ -223,16 +226,23 @@ async function offerPending(tabId) {
   if (p) chrome.tabs.sendMessage(tabId, { type: "show-pending", pending: p }, { frameId: 0 }).catch(() => {});
 }
 
-async function pendingAction(tabId, action) {
+/** Removes the captured login the bar was about, not one that came after it. */
+const dropPending = (tabId, at) =>
+  account.withState(async () => {
+    if ((await sessionGet(`pending:${tabId}`))?.at === at) await sessionRemove(`pending:${tabId}`);
+  });
+
+/** `at` tells which captured login the bar shows: the tab may have a newer one by now. */
+async function pendingAction(tabId, action, at) {
   const before = signOuts;
   const p = await sessionGet(`pending:${tabId}`);
-  if (!p) return { done: "gone" };
+  if (!p || p.at !== at) return { done: "gone" };
   if (action === "never") {
     const s = await getSettings();
     await setSettings({ never: [...new Set([...s.never, p.host])] });
   }
   if (action !== "save") {
-    await captureRemove(`pending:${tabId}`);
+    await dropPending(tabId, at);
     return { done: action };
   }
 
@@ -251,7 +261,7 @@ async function pendingAction(tabId, action) {
     await call("save", { url, username: p.username, password: p.password });
     done = "saved";
   }
-  await captureRemove(`pending:${tabId}`);
+  await dropPending(tabId, at);
   void updateBadge(tabId, tab.url);
   return { done };
 }
@@ -579,14 +589,16 @@ async function fromContent(msg, sender) {
       await onCapture(sender, msg);
       return {};
     case "rememberUsername": {
-      const host = siteHost(sender.tab?.url);
+      const tabUrl = sender.tab?.url;
+      if (!sameSite(sender.url || tabUrl, tabUrl)) return {};
+      const host = siteHost(tabUrl);
       if (host && msg.username && msg.username.length < 512) await captureSet(signOuts, `user:${sender.tab.id}`, { username: msg.username, host, at: Date.now() });
       return {};
     }
     case "getPending":
       return sender.frameId === 0 ? takePending(sender.tab.id) : null;
     case "pendingAction":
-      return pendingAction(sender.tab.id, msg.action);
+      return pendingAction(sender.tab.id, msg.action, msg.at);
     default:
       throw new KeyraError("bad_request");
   }
