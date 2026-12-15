@@ -36,7 +36,8 @@ The manifest's description, at most 132 characters:
 >
 > PRIVACY
 > • With an account, your vault is encrypted in your browser before it is sent. The server can't read its contents and never gets your master password.
-> • The server does see your email address, your devices' names, IP address, and the size, number and change times of your encrypted items.
+> • The server does see your email address, your devices' names, IP address, and the size, number and change times of your encrypted records.
+> • The hosted server uses outside providers for hosting, the database, abuse limits and email. They may process this data abroad; the email provider gets your address and the messages. The privacy policy lists them.
 > • With the app, you approve the connection with a matching code, and the extension stores no copy of your vault.
 > • No ads, no analytics, no sale of data.
 >
@@ -61,7 +62,7 @@ The manifest's description, at most 132 characters:
 
 | Permission | Justification |
 |---|---|
-| `storage` | Stores settings, the pairing with the desktop app, and the signed-in account with its encrypted data. While unlocked, the vault key is kept in `storage.session`, in memory only and closed to web pages. |
+| `storage` | Stores settings, the pairing with the desktop app, and the signed-in account with its encrypted data. While unlocked, the vault key is kept in `storage.session`, in memory only and closed to web pages. The last 20 generated passwords are kept there too, also while locked, until the user clears them, signs out of the account or closes the browser. |
 | `alarms` | Locks the vault after the chosen time, syncs about every 5 minutes while the vault is unlocked, and drops a sign-in whose two-step code was not entered within 5 minutes. |
 | `tabs` | Reads the active tab's address to find the logins for that site, show their number on the badge and fill them. |
 | `webNavigation` | Lists a tab's frames, so that a login is filled only in frames of the same site, and card fields in payment frames are found. |
@@ -78,7 +79,7 @@ Tick these under "What user data do you plan to collect":
 
 | Category | Answer | Why |
 |---|---|---|
-| Personally identifiable information | Yes | The account's email address is sent to the Keyra server. Names and addresses from the vault are filled into pages the user chooses. The server also stores the IP address of each device. |
+| Personally identifiable information | Yes | The account's email address is sent to the Keyra server. Names and addresses from the vault are filled into pages the user chooses. The server also stores the last IP address of each device; its cleanup removes it after 30 days without use. Providers process this data for the server. |
 | Authentication information | Yes | Logins are saved and filled. They go to the desktop app on the same computer, or encrypted to the Keyra server. Signing in sends a key made from the master password, never the password. |
 | Financial and payment information | Yes | Cards from the vault are filled into pages the user chooses. They reach the Keyra server only as ciphertext. |
 | Web history | Yes | In app mode the address of the current page is sent to the app on the same computer to find its logins. It is not sent to the Keyra server, and no history is kept. |
@@ -87,7 +88,13 @@ Tick these under "What user data do you plan to collect":
 | Website content | No | The page is inspected in the browser to find fields; its content is not sent anywhere. |
 | Health information, personal communications | No | |
 
-The three certifications can be made: data is not sold, not used for anything unrelated to the single purpose, and not used for creditworthiness or lending.
+#### Sharing with third parties
+
+The extension sends data only to the desktop app or the Keyra server. The hosted server at `api.keyra.live` uses outside providers for hosting, the database, rate limiting and email. They hold the email address, IP addresses, device names and record metadata, and vault contents only as ciphertext. The email provider gets the address and the message, such as a verification code or the name of a new device. Processing may take place outside Türkiye and the European Economic Area.
+
+Answer "yes" wherever a form asks whether data is shared with or processed by service providers. Name them only in the privacy policy, and check the list against the deployment before publishing it: the draft in `keyra-server/legal` names Vercel, Neon, Upstash and Resend, but the server can also run with others.
+
+The three certifications can be made, if the operator confirms that the providers only process data for the service: data is not sold, not used for anything unrelated to the single purpose, and not used for creditworthiness or lending.
 
 ### Data use: AMO
 
@@ -98,7 +105,7 @@ The three certifications can be made: data is not sold, not used for anything un
 | `authenticationInfo` | Usernames and passwords go to the desktop app, or as ciphertext to the Keyra server; signing in sends a key made from the master password and the two-step code. |
 | `browsingActivity` | In app mode the address of the current page goes to the desktop app to find its logins. Account mode looks them up in the browser. |
 | `financialAndPaymentInfo` | Cards are filled into pages the user chooses. |
-| `personallyIdentifyingInfo` | The email address goes to the Keyra server; identity details are filled into pages the user chooses. |
+| `personallyIdentifyingInfo` | The email address goes to the Keyra server and its email provider; identity details are filled into pages the user chooses. |
 
 Version 0.1.0 declared `websiteActivity` for the page address. Mozilla uses that name for clicks, scrolling and typing, and `browsingActivity` for addresses, so 0.2.0 declares the latter.
 
@@ -136,6 +143,7 @@ Manifest'teki açıklama, en çok 132 karakter:
 > GİZLİLİK
 > • Hesapla kullanırken kasan gönderilmeden önce tarayıcında şifrelenir. Sunucu içeriğini okuyamaz, ana parolan sunucuya hiç gitmez.
 > • Sunucu e-posta adresini, cihazlarının adını, IP adresini ve şifreli kayıtlarının sayısını, boyutunu ve değişme zamanını görür.
+> • Sunucu; barındırma, veritabanı, kötüye kullanım sınırları ve e-posta için dış hizmet sağlayıcılar kullanır. Bu verileri yurt dışında işleyebilirler; e-posta sağlayıcısı adresini ve gönderilen iletileri alır. Liste gizlilik politikasındadır.
 > • Uygulamayla kullanırken bağlantıyı eşleşen bir kodla sen onaylarsın; eklenti kasanın bir kopyasını saklamaz.
 > • Reklam yok, analiz yok, veri satışı yok.
 >
@@ -160,7 +168,7 @@ Manifest'teki açıklama, en çok 132 karakter:
 
 | İzin | Gerekçe |
 |---|---|
-| `storage` | Ayarları, masaüstü uygulamasıyla eşleşmeyi ve giriş yapılmış hesabı şifreli verileriyle birlikte saklar. Kilit açıkken kasa anahtarı `storage.session` içinde, yalnızca bellekte ve web sayfalarına kapalı olarak durur. |
+| `storage` | Ayarları, masaüstü uygulamasıyla eşleşmeyi ve giriş yapılmış hesabı şifreli verileriyle birlikte saklar. Kilit açıkken kasa anahtarı `storage.session` içinde, yalnızca bellekte ve web sayfalarına kapalı olarak durur. Üretilen son 20 parola da orada tutulur, kilitliyken de; kullanıcı listeyi temizleyince, hesaptan çıkınca veya tarayıcı kapanınca silinir. |
 | `alarms` | Kasayı seçilen süre sonunda kilitler, kilit açıkken yaklaşık 5 dakikada bir senkronize eder ve iki adımlı doğrulama kodu 5 dakika içinde girilmeyen girişi iptal eder. |
 | `tabs` | Etkin sekmenin adresini okuyarak o sitenin girişlerini bulur, sayısını simgede gösterir ve doldurur. |
 | `webNavigation` | Sekmedeki çerçeveleri listeler; böylece giriş yalnızca aynı sitenin çerçevelerine doldurulur ve ödeme çerçevelerindeki kart alanları bulunur. |
@@ -177,7 +185,7 @@ Manifest'teki açıklama, en çok 132 karakter:
 
 | Kategori | Yanıt | Neden |
 |---|---|---|
-| Kimliği tanımlayabilecek bilgiler | Evet | Hesabın e-posta adresi Keyra sunucusuna gönderilir. Kasadaki ad ve adresler kullanıcının seçtiği sayfalara doldurulur. Sunucu her cihazın IP adresini de saklar. |
+| Kimliği tanımlayabilecek bilgiler | Evet | Hesabın e-posta adresi Keyra sunucusuna gönderilir. Kasadaki ad ve adresler kullanıcının seçtiği sayfalara doldurulur. Sunucu her cihazın son IP adresini de saklar; cihaz 30 gün kullanılmazsa temizleme işi bunu siler. Hizmet sağlayıcılar bu verileri sunucu adına işler. |
 | Kimlik doğrulama bilgileri | Evet | Girişler kaydedilir ve doldurulur. Aynı bilgisayardaki uygulamaya veya şifreli olarak Keyra sunucusuna gider. Hesaba girerken ana parola değil, ondan türetilen bir anahtar gönderilir. |
 | Finansal bilgiler ve ödeme bilgileri | Evet | Kasadaki kartlar kullanıcının seçtiği sayfalara doldurulur. Keyra sunucusuna yalnızca şifreli olarak ulaşır. |
 | Web geçmişi | Evet | Uygulama modunda geçerli sayfanın adresi, girişlerini bulmak için aynı bilgisayardaki uygulamaya gönderilir. Keyra sunucusuna gönderilmez, geçmiş tutulmaz. |
@@ -186,7 +194,13 @@ Manifest'teki açıklama, en çok 132 karakter:
 | Web sitesi içeriği | Hayır | Sayfa, alanları bulmak için tarayıcıda incelenir; içeriği hiçbir yere gönderilmez. |
 | Sağlık bilgileri, kişisel iletişimler | Hayır | |
 
-Üç beyan da verilebilir: veriler satılmaz, tek amaçla ilgisiz bir iş için kullanılmaz, kredi değerlendirmesi veya borç verme için kullanılmaz.
+#### Üçüncü taraflarla paylaşım
+
+Eklenti verileri yalnızca masaüstü uygulamasına veya Keyra sunucusuna gönderir. `api.keyra.live` adresindeki sunucu; barındırma, veritabanı, istek sınırlama ve e-posta için dış hizmet sağlayıcılar kullanır. Bu sağlayıcılar e-posta adresini, IP adreslerini, cihaz adlarını ve kayıtların üst verilerini, kasa içeriğini ise yalnızca şifreli olarak tutar. E-posta sağlayıcısı adresi ve iletiyi alır; örneğin doğrulama kodunu veya yeni cihazın adını. Veriler Türkiye ve Avrupa Ekonomik Alanı dışında işlenebilir.
+
+Bir form, verilerin hizmet sağlayıcılarla paylaşılıp paylaşılmadığını veya onlar tarafından işlenip işlenmediğini soruyorsa "evet" yanıtını ver. Sağlayıcıları yalnızca gizlilik politikasında adlandır ve yayımlamadan önce listeyi gerçek kurulumla karşılaştır: `keyra-server/legal` içindeki taslak Vercel, Neon, Upstash ve Resend'i sayar, ama sunucu başkalarıyla da çalışabilir.
+
+İşletmeci, sağlayıcıların verileri yalnızca hizmet için işlediğini doğrularsa üç beyan da verilebilir: veriler satılmaz, tek amaçla ilgisiz bir iş için kullanılmaz, kredi değerlendirmesi veya borç verme için kullanılmaz.
 
 ### Veri kullanımı: AMO
 
@@ -197,7 +211,7 @@ Manifest'teki `data_collection_permissions.required`:
 | `authenticationInfo` | Kullanıcı adları ve parolalar masaüstü uygulamasına veya şifreli olarak Keyra sunucusuna gider; hesaba girerken ana paroladan türetilen bir anahtar ve iki adımlı doğrulama kodu gönderilir. |
 | `browsingActivity` | Uygulama modunda geçerli sayfanın adresi, girişlerini bulmak için masaüstü uygulamasına gider. Hesap modunda arama tarayıcının içinde yapılır. |
 | `financialAndPaymentInfo` | Kartlar kullanıcının seçtiği sayfalara doldurulur. |
-| `personallyIdentifyingInfo` | E-posta adresi Keyra sunucusuna gider; kimlik bilgileri kullanıcının seçtiği sayfalara doldurulur. |
+| `personallyIdentifyingInfo` | E-posta adresi Keyra sunucusuna ve onun e-posta sağlayıcısına gider; kimlik bilgileri kullanıcının seçtiği sayfalara doldurulur. |
 
 0.1.0 sürümü sayfa adresi için `websiteActivity` bildiriyordu. Mozilla bu adı tıklama, kaydırma ve yazma için, `browsingActivity` adını ise adresler için kullanır; bu yüzden 0.2.0 ikincisini bildirir.
 

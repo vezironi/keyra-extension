@@ -89,7 +89,7 @@ You choose one when you open the extension for the first time. Only one is activ
 |---|---|---|
 | **Where the vault comes from** | The extension syncs it with the Keyra server, encrypted | The extension asks the app on the same computer |
 | **Desktop app needed** | No | Yes, running and unlocked |
-| **Works offline** | Yes, changes are sent when you're back online | Yes |
+| **Without internet** | Works; changes are sent when you're back online | Works, as long as the app is running |
 | **Network** | `https://api.keyra.live` or your own Keyra server | `127.0.0.1` only |
 | **Locks** | After 5, 10, 30 or 60 minutes without activity, or when the browser closes | When the app locks |
 
@@ -113,7 +113,7 @@ Browsers already paired with the app keep working as they did. Account mode need
 | Where | What | Until |
 |---|---|---|
 | Extension storage on disk | Email, server address, encryption parameters, the vault key wrapped with a key made from your master password, the session id, and the refresh token encrypted with the vault key | You sign out |
-| IndexedDB on disk | Your items and unsent changes as ciphertext, with their ids, type, revision and deletion mark in readable form; sync position, result and time | You sign out |
+| IndexedDB on disk | Your items and unsent changes as ciphertext. Readable next to them: id, type, revision, sequence number, key id (always empty for now), whether the item was deleted, and, from the ciphertext's length, its approximate size. Also the sync position, and the result, time and session id of the last sync | You sign out |
 | Browser memory (`storage.session`) | The vault key and the access token | The vault locks or the browser closes |
 | Browser memory | While a two-step code is awaited, the key that unwraps the vault key | The code is accepted or cancelled, at most 5 minutes |
 
@@ -121,7 +121,10 @@ The master password itself is never stored. How well the encrypted copies hold u
 
 **With the app** the extension stores its pairing (a name, the date, an id and an access token) and no copy of the vault.
 
-**In both modes** your settings, including the sites where saving is turned off, are stored on disk. Browser memory holds the last 20 generated passwords and, after you sign in to a site, the login being offered for saving (on multi-step pages also the username), until you answer, close the tab or close the browser.
+**In both modes** your settings, including the sites where saving is turned off, are stored on disk. Browser memory also holds, readable for the extension and also while the vault is locked:
+
+- the last 20 generated passwords, until you clear the list, sign out of the account or close the browser;
+- after you sign in to a site, the login being offered for saving, and on multi-step pages the username, until you answer, close the tab, sign out of the account or close the browser.
 
 Signing out removes the account's data from the extension's storage. The browser may keep remnants of deleted data in its own files for a while; of the vault that is ciphertext, but your email address can be readable there.
 
@@ -132,11 +135,19 @@ This applies to account mode only.
 | The server can't see | The server does see |
 |---|---|
 | Your master password and vault key | Your email address, language and when the account was created |
-| Names, usernames, passwords, site addresses, notes, cards and everything else inside your items | For each item: a random id, its type, revision, size, when it changed and whether it was deleted |
+| Names, usernames, passwords, site addresses, notes, cards and everything else inside your records | For each record (item, folder, collection, subscription or preferences): its id, type, revision, size, when it changed and whether it was deleted. For each attachment: its id, size and when it was added |
 | Which sites you visit: the extension doesn't send them | For each signed-in device: its name (such as "Keyra extension · Chrome · Windows"), when it signed in and was last used, and its last IP address |
-| | A login key made from your master password, of which it keeps a hash; the wrapped vault key; the two-step verification secret, if you use it |
+| | A login key made from your master password, of which it keeps a hash; the vault key wrapped twice, for the master password and for the recovery code; a hash of the recovery key; the two-step verification secret, if you use it |
 
-The server emails you when a new device signs in. It also counts requests by IP address and email for a short time to limit abuse. The extension contacts it when you sign in or out and, while unlocked, after unlocking and saving, about every 5 minutes, and when you open the popup. See the [protocol](https://github.com/vezironi/keyra-server/blob/main/protocol/PROTOCOL.md) for the details. If you run your own server, its operator is you.
+The extension reads and writes only items. It downloads the other records as ciphertext along with them and discards them; folders, collections, subscriptions, preferences and attachments are written by the Keyra app.
+
+The extension contacts the server when you sign in or out and, while unlocked, after unlocking and saving, about every 5 minutes, and when you open the popup. See the [protocol](https://github.com/vezironi/keyra-server/blob/main/protocol/PROTOCOL.md) for the details.
+
+**Who else is involved.** The hosted service at `api.keyra.live` relies on outside providers for hosting, the database, rate limiting and email. They process the data in the table above for the service, possibly outside your country, Türkiye and the European Economic Area. The email provider gets your address and the message itself: verification codes and notices, such as the name of a device that just signed in. Which providers these are can change; the service's privacy policy is the place for the current list. It is not published yet, there is only a [draft](https://github.com/vezironi/keyra-server/blob/main/legal/PRIVACY.en.md).
+
+**How long.** In the server's code, a regular cleanup removes a device's session, with its IP address, after 30 days without use, expired email codes, request counters (by IP address or email) after a day, and the marks of deleted records after 90 days. Your account data and vault stay until you delete the account in the app. Providers' own logs and backups are not covered by that.
+
+If you run your own server, you choose the providers.
 
 ### Known limits
 
@@ -314,7 +325,7 @@ AMO requires `browser_specific_settings.gecko.data_collection_permissions` for n
 | `financialAndPaymentInfo` | Filled into the page you choose | Filled into the page you choose |
 | `personallyIdentifyingInfo` | Identity details filled into the page you choose | The same, and your email address |
 
-Nothing is sold, used for advertising or sent to anyone else. [docs/store-listing.md](docs/store-listing.md) has the store texts and the answers to the stores' data questions.
+The extension sends data only to the app or to the Keyra server you signed in to, never to advertisers or analytics services. The hosted server's providers process data on its behalf, see [What the Keyra server can and can't see](#what-the-keyra-server-can-and-cant-see). [docs/store-listing.md](docs/store-listing.md) has the store texts and the answers to the stores' data questions.
 
 ## Related
 
