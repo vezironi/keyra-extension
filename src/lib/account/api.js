@@ -6,6 +6,18 @@ import { checkKdf, deriveKeys } from "./crypto.js";
 export const DEFAULT_SERVER = "https://api.keyra.live";
 
 const TIMEOUT_MS = 20000;
+/** A sync page is up to 1000 records, a push up to 4 MB: they may take longer on a slow line. */
+const SYNC_TIMEOUT_MS = 60000;
+
+// The codes in API.md. Any other answer becomes http_<status>: a server must not be able to
+// produce the codes that mean something here, such as "vault_changed" or "locked".
+const SERVER_CODES = new Set([
+  "invalid_request", "invalid_email", "unauthorized", "not_found", "payload_too_large", "attachment_too_large", "rate_limited", "internal_error",
+  "invalid_code", "email_taken", "invalid_credentials", "invalid_challenge", "invalid_refresh_token", "session_revoked",
+  "invalid_recovery", "invalid_recovery_token", "totp_already_enabled", "totp_not_pending", "totp_not_enabled",
+  "invalid_prefs_id", "duplicate_id", "invalid_id", "record_quota_exceeded",
+  "attachment_exists", "quota_exceeded", "upload_incomplete", "invalid_signature",
+]);
 
 export class ApiError extends KeyraError {}
 
@@ -30,12 +42,12 @@ export function parseServer(text) {
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 // One HTTP exchange; resolves to the parsed JSON object of a 2xx answer.
-async function send(fetchFn, server, method, path, { body, token } = {}) {
+async function send(fetchFn, server, method, path, { body, token, timeout = TIMEOUT_MS } = {}) {
   const headers = {};
   if (body !== undefined) headers["content-type"] = "application/json";
   if (token) headers.authorization = `Bearer ${token}`;
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeout);
   let status;
   let text;
   try {
@@ -45,6 +57,7 @@ async function send(fetchFn, server, method, path, { body, token } = {}) {
       body: body === undefined ? undefined : JSON.stringify(body),
       redirect: "error",
       credentials: "omit",
+      cache: "no-store",
       signal: ctrl.signal,
     });
     status = res.status;
@@ -57,9 +70,7 @@ async function send(fetchFn, server, method, path, { body, token } = {}) {
   let data;
   try { data = JSON.parse(text); } catch { data = undefined; }
   if (status < 200 || status >= 300) {
-    const code = isObj(data) && typeof data.error === "string" && /^[a-z0-9_]{1,64}$/.test(data.error)
-      ? data.error : `http_${status}`;
-    throw fail(code);
+    throw fail(isObj(data) && SERVER_CODES.has(data.error) ? data.error : `http_${status}`);
   }
   if (!isObj(data)) throw fail("bad_response");
   return data;
@@ -136,13 +147,13 @@ export function createClient({ server, getTokens, setTokens, fetch }) {
     return refreshing;
   }
 
-  async function authed(method, path, body) {
+  async function authed(method, path, body, timeout) {
     let tokens = await getTokens();
     if (!tokens) throw fail("relogin");
     if (!tokens.accessToken) tokens = await refresh();
     const used = tokens.accessToken;
     try {
-      return await send(f, base, method, path, { body, token: used });
+      return await send(f, base, method, path, { body, token: used, timeout });
     } catch (e) {
       if (e.code !== "unauthorized") throw e;
     }
@@ -150,20 +161,20 @@ export function createClient({ server, getTokens, setTokens, fetch }) {
     tokens = refreshing ? await refreshing : await getTokens();
     if (!tokens || !tokens.accessToken) throw fail("relogin");
     if (tokens.accessToken === used) tokens = await refresh();
-    return send(f, base, method, path, { body, token: tokens.accessToken });
+    return send(f, base, method, path, { body, token: tokens.accessToken, timeout });
   }
 
   return {
     async pull(since, resume) {
       if (!Number.isInteger(since) || since < 0) throw fail("invalid_request");
-      const res = await authed("GET", `/v1/sync?since=${since}${resume ? "&resume=1" : ""}`);
+      const res = await authed("GET", `/v1/sync?since=${since}${resume ? "&resume=1" : ""}`, undefined, SYNC_TIMEOUT_MS);
       const ok = Number.isInteger(res.seq) && Array.isArray(res.records)
         && typeof res.hasMore === "boolean" && typeof res.fullResync === "boolean";
       if (!ok) throw fail("bad_response");
       return res;
     },
     async push(changes) {
-      const res = await authed("POST", "/v1/sync", { changes });
+      const res = await authed("POST", "/v1/sync", { changes }, SYNC_TIMEOUT_MS);
       if (!Number.isInteger(res.seq) || !Array.isArray(res.accepted) || !Array.isArray(res.conflicts)) throw fail("bad_response");
       return res;
     },

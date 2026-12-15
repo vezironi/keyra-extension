@@ -218,16 +218,73 @@ test("malformed success bodies are errors", async () => {
   await assert.rejects(login({ server: SERVER, email: "a@b.co", password: "p", deviceName: "d", fetch: f }), { code: "bad_response" });
 });
 
-test("timeout covers the body and maps to offline", async (t) => {
+test("the timeout covers the body and maps to offline: 60 s for a sync page, 20 s for the rest", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const f = async (url, init) => ({
-    ok: true, status: 200,
+  const hanging = (_url, init) => Promise.resolve({
+    status: 200,
     text: () => new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))),
   });
-  const p = createClient({ server: SERVER, ...store(TOKENS(1)), fetch: f }).pull(0, false);
-  await new Promise((r) => setImmediate(r));
-  t.mock.timers.tick(20000);
-  await assert.rejects(p, { code: "offline" });
+  const client = (tokens = TOKENS(1)) => createClient({ server: SERVER, ...store(tokens), fetch: hanging });
+  const calls = [
+    ["pull", 60000, () => client().pull(0, false)],
+    ["push", 60000, () => client().push([])],
+    ["logout", 20000, () => client().logout()],
+    ["refresh before a pull", 20000, () => client({ refreshToken: "r1" }).pull(0, false)],
+    ["prelogin", 20000, () => login({ server: SERVER, email: "a@b.co", password: "p", deviceName: "d", fetch: hanging })],
+    ["code", 20000, () => login2fa({ server: SERVER, challenge: "c", code: "1", fetch: hanging })],
+  ];
+  for (const [name, limit, start] of calls) {
+    let outcome = "waiting";
+    start().catch((e) => { outcome = e.code; });
+    await new Promise((r) => setImmediate(r));
+    t.mock.timers.tick(limit - 1);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(outcome, "waiting", name);
+    t.mock.timers.tick(1);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(outcome, "offline", name);
+  }
+});
+
+test("no request may be answered from, or kept in, the HTTP cache", async () => {
+  const st = store({ refreshToken: "r1" });
+  const f = fake((path) => json(200, path === "/v1/auth/refresh" ? TOKENS(2) : { ...syncBody, accepted: [], conflicts: [] }));
+  const client = createClient({ server: SERVER, ...st, fetch: f });
+  await client.pull(0, false);
+  await client.push([]);
+  await client.logout();
+  await assert.rejects(login({ server: SERVER, email: "a@b.co", password: "p", deviceName: "d", fetch: f }));
+  assert.equal(f.calls.length, 5);
+  for (const { path, init } of f.calls) assert.equal(init.cache, "no-store", path);
+});
+
+// Every code in ../keyra-server/protocol/API.md.
+const DOCUMENTED = [
+  "invalid_request", "invalid_email", "unauthorized", "not_found", "payload_too_large", "attachment_too_large", "rate_limited",
+  "internal_error", "invalid_code", "email_taken", "invalid_credentials", "invalid_challenge", "invalid_refresh_token",
+  "session_revoked", "invalid_recovery", "invalid_recovery_token", "totp_already_enabled", "totp_not_pending",
+  "totp_not_enabled", "invalid_prefs_id", "duplicate_id", "invalid_id", "record_quota_exceeded", "attachment_exists",
+  "quota_exceeded", "upload_incomplete", "invalid_signature",
+];
+// Codes the extension gives a meaning of its own.
+const LOCAL = [
+  "vault_changed", "account_exists", "unsynced", "cancelled", "locked", "signed_out", "relogin", "offline", "weak_kdf",
+  "bad_response", "bad_request", "invalid_server", "store_cleared", "sync_failed", "not_paired", "forbidden", "wrong_password",
+  "server_offline", "no_permission", "unsupported", "unknown", "server", "http_200", "toString", "constructor", "__proto__", "brand_new",
+];
+
+test("a server can only answer with the documented codes", async () => {
+  const answer = async (error) => {
+    const f = fake(() => json(409, { error }));
+    const codes = [];
+    await login({ server: SERVER, email: "a@b.co", password: "p", deviceName: "d", fetch: f }).catch((e) => codes.push(e.code));
+    await login2fa({ server: SERVER, challenge: "c", code: "1", fetch: f }).catch((e) => codes.push(e.code));
+    return codes;
+  };
+  for (const code of DOCUMENTED) assert.deepEqual(await answer(code), [code, code]);
+  for (const code of LOCAL) assert.deepEqual(await answer(code), ["http_409", "http_409"], code);
+  const f = fake(() => json(500, { error: "vault_changed" }));
+  await assert.rejects(createClient({ server: SERVER, ...store(TOKENS(1)), fetch: f }).pull(0, false), { code: "http_500" });
 });
 
 test("errors never carry secrets", async () => {
