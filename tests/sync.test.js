@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import { forceCloseDatabase } from "fake-indexeddb";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { openStore } from "../src/lib/account/store.js";
@@ -469,6 +470,77 @@ test("runs on one store do not overlap, a failed one does not block the next", a
   const results = await Promise.allSettled([1, 2, 3].map(() => syncOnce(store, client, key)));
   assert.equal(most, 1);
   assert.deepEqual(results.map((r) => r.reason?.code ?? r.value.pending), ["offline", 0, 0]);
+});
+
+// --- the browser closes the database ---
+
+/** Every connection opened from now on. */
+function connections(t) {
+  const list = [];
+  const real = indexedDB.open;
+  indexedDB.open = function (...args) {
+    const req = real.apply(this, args);
+    req.addEventListener("success", () => list.push(req.result));
+    return req;
+  };
+  t.after(() => { indexedDB.open = real; });
+  return list;
+}
+
+const deleteDb = (name) => new Promise((resolve, reject) => {
+  const req = indexedDB.deleteDatabase(name);
+  req.onsuccess = () => resolve();
+  req.onerror = () => reject(req.error);
+});
+
+test("a connection the browser closed is opened again, whether or not the event has arrived", async (t) => {
+  const opened = connections(t);
+  const { store, server, client } = await setup();
+  await queueItem(store, key, login());
+  forceCloseDatabase(opened.at(-1));
+  assert.equal((await store.allPending()).length, 1);
+  opened.at(-1).close(); // closed, and no event
+  await change(store, { password: "p1" });
+  await syncOnce(store, client, key);
+  assert.equal(server.plain(id).password, "p1");
+  assert.equal(opened.length, 3);
+  assert.equal(store.generation, 0); // nothing was lost: runs in flight may go on
+});
+
+test("a closed connection does not let an edit and a sync interleave", async (t) => {
+  const opened = connections(t);
+  const { store, server, client } = await setup();
+  server.write(login());
+  await syncOnce(store, client, key);
+  server.write(login({ username: "other-device", updatedAt: at(1) }));
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const editing = store.exclusive(async () => {
+    const { items } = await loadItems(store, key);
+    forceCloseDatabase(opened.at(-1));
+    await held;
+    await queueItem(store, key, { ...byId(items), password: "p1", updatedAt: at(2) });
+  });
+  const syncing = syncOnce(store, client, key);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal((await store.allRecords())[0].revision, 1); // the pull still waits for the edit
+  release();
+  await Promise.all([editing, syncing]);
+  await syncOnce(store, client, key);
+  assert.equal(server.plain(id).password, "p1");
+  assert.deepEqual(await store.allPending(), []);
+});
+
+test("a run that was in flight when the data was deleted does not write into the new database", async () => {
+  const { name, store, server, client } = await setup();
+  server.write(login());
+  await syncOnce(store, client, key);
+  server.write(login({ id: uid(2) }));
+  during(server, "pull", () => deleteDb(name)); // the answer holds only what is new
+  await assert.rejects(syncOnce(store, client, key), { code: "store_cleared" });
+  assert.deepEqual([await store.allRecords(), await store.getMeta()], [[], {}]);
+  await syncOnce(store, client, key);
+  assert.equal((await store.allRecords()).length, 2);
 });
 
 // The vault can be locked, wiping the caller's key, at any moment of a run.

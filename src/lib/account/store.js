@@ -3,7 +3,9 @@
 // - pending: local edits not accepted yet, { key, id, type, baseRevision, nonce, ciphertext }
 // - meta: one plain object; `cursor` is the sync position
 // Every method is one transaction, so a worker killed at any point leaves either the old or
-// the new state. Open the store once per worker: the lock below lives in memory.
+// the new state. Open the store once per worker: the lock below lives in memory. The browser
+// may close the database at any time; the store then opens it again and stays the same object,
+// so its lock, its generation and the runs on it go on.
 import { KeyraError } from "../keyra.js";
 
 const META = "meta";
@@ -13,25 +15,63 @@ export const keyOf = (type, id) => `${type}:${id}`;
 function openDb(name) {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(name, 1);
+    let created = false;
     req.onupgradeneeded = () => {
+      created = true;
       req.result.createObjectStore("records");
       req.result.createObjectStore("pending", { keyPath: "key" });
       req.result.createObjectStore(META);
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => resolve({ db: req.result, created });
     req.onerror = () => reject(req.error);
   });
 }
 
 export async function openStore(name = "keyra-account") {
-  const db = await openDb(name);
   let tail = Promise.resolve();
   let generation = 0;
+  let connection = null; // the promise of `current`
+  let current = null;
+  let openedBefore = false;
+
+  function connect() {
+    connection ??= openDb(name).then(({ db, created }) => {
+      current = db;
+      db.onclose = () => forget(db);
+      db.onversionchange = () => {
+        forget(db);
+        db.close();
+      };
+      // The data was deleted along with the connection, the cursor too: a run in flight holds
+      // only what is newer than it and must not write that into the empty database.
+      if (created && openedBefore) generation++;
+      openedBefore = true;
+      return db;
+    }).catch((e) => {
+      connection = null;
+      throw e;
+    });
+    return connection;
+  }
+
+  function forget(db) {
+    if (db === current) connection = current = null;
+  }
+
+  await connect();
 
   // Runs `fn(tx)` in one transaction; resolves with what `fn` returned once it is committed.
-  function transact(stores, mode, fn, options) {
+  async function transact(stores, mode, fn, options) {
+    const db = await connect();
+    let tx;
+    try {
+      tx = db.transaction(stores, mode, options);
+    } catch (e) {
+      if (e.name !== "InvalidStateError") throw e;
+      forget(db); // already closed, its event is still on the way
+      tx = (await connect()).transaction(stores, mode, options);
+    }
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(stores, mode, options);
       let result;
       tx.oncomplete = () => resolve(result);
       tx.onabort = () => reject(tx.error ?? new Error("store_aborted"));
@@ -53,12 +93,13 @@ export async function openStore(name = "keyra-account") {
     return { records: records.result, pending: pending.result };
   }
 
+  // Inside the transaction: opening the database again can start a new generation.
   function assertGeneration(expected) {
     if (expected !== undefined && expected !== generation) throw new KeyraError("store_cleared");
   }
 
   return {
-    /** Changes whenever the store is cleared. */
+    /** Changes whenever the store is cleared or was found empty after the browser closed it. */
     get generation() {
       return generation;
     },
@@ -109,8 +150,8 @@ export async function openStore(name = "keyra-account") {
 
     /** Applies a complete pull together with its cursor. Pending edits are not touched. */
     async applyPull({ upserts, removeKeys, cursor, generation: expected }) {
-      assertGeneration(expected);
       await transact(["records", META], "readwrite", (tx) => {
+        assertGeneration(expected);
         const records = tx.objectStore("records");
         for (const key of removeKeys) records.delete(key);
         for (const r of upserts) records.put(r, keyOf(r.type, r.id));
@@ -132,8 +173,8 @@ export async function openStore(name = "keyra-account") {
      * overwrite the other device's change.
      */
     async settle({ key, sentNonce, outcome, record, pending = null, generation: expected }) {
-      assertGeneration(expected);
       await transact(["records", "pending"], "readwrite", (tx) => {
+        assertGeneration(expected);
         const records = tx.objectStore("records");
         const edits = tx.objectStore("pending");
         if (record) records.put(record, key);
