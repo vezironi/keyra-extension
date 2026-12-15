@@ -53,7 +53,7 @@
       "data_collection_permissions": {
         "required": [
           "authenticationInfo",
-          "websiteActivity",
+          "browsingActivity",
           "financialAndPaymentInfo",
           "personallyIdentifyingInfo"
         ]
