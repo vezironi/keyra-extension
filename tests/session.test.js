@@ -3,7 +3,7 @@ import { IDBFactory } from "fake-indexeddb";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { installChrome } from "./chrome-mock.js";
-import { EMAIL, FakeApi, PASSWORD, SERVER, secondPassword, vectors } from "./fake-api.js";
+import { EMAIL, FakeApi, PASSWORD, SERVER, secondPassword, vectors, wrap } from "./fake-api.js";
 import { open, seal, unb64 } from "../src/lib/account/crypto.js";
 import { openStore } from "../src/lib/account/store.js";
 import { queueItem } from "../src/lib/account/sync.js";
@@ -221,6 +221,37 @@ test("2FA: cancelling while the code is checked does not sign in, and ends the n
   assert.equal(api.sessions.size, 0);
 });
 
+test("2FA: an accepted code leaves no waiting sign-in, also when the sign-in fails", async () => {
+  const { s, api, session, local } = await waiting(signedIn());
+  const before = structuredClone(local.data);
+  api.account.wrappedVaultKey = wrap(unb64(vectors.wrapKey), new Uint8Array(32).fill(5));
+  await assert.rejects(s.signIn2fa("123456"), { code: "vault_changed" });
+  assert.ok(!session.data.signIn2fa);
+  assert.ok(session.data.vaultKey, "the open vault stays open");
+  assert.equal((await s.accountState()).account2fa, null);
+  assert.deepEqual(local.data, before);
+
+  const broken = await waiting(setup());
+  broken.api.account.wrappedVaultKey = { nonce: "", ciphertext: "" };
+  await assert.rejects(broken.s.signIn2fa("123456"), { code: "bad_response" });
+  assert.deepEqual(broken.session.data, {});
+});
+
+test("2FA: the waiting sign-in stays when the code can be sent again", async () => {
+  const { s, api, session } = await waiting(setup());
+  await assert.rejects(s.signIn2fa("000000"), { code: "invalid_code" });
+  api.online = false;
+  await assert.rejects(s.signIn2fa("123456"), { code: "offline" });
+  api.online = true;
+  const { fetch } = globalThis;
+  globalThis.fetch = async () => new Response('{"error":"rate_limited"}', { status: 429 });
+  await assert.rejects(s.signIn2fa("123456"), { code: "rate_limited" });
+  globalThis.fetch = fetch;
+  assert.ok(session.data.signIn2fa);
+  assert.deepEqual(await s.signIn2fa("123456"), { status: "done" });
+  await s.syncNow();
+});
+
 test("2FA: a code sent twice is checked once", async () => {
   const { s, api } = await setup();
   api.code = "123456";
@@ -399,11 +430,10 @@ async function atEveryStep(prepare, op, interrupt, check, { pause = false } = {}
         interrupted = interrupt(env);
         if (pause) await quiet();
       };
-      env.local[when] = hook;
-      env.session[when] = hook;
+      const areas = [env.local, env.session, env.alarmHooks];
+      for (const area of areas) area[when] = hook;
       const outcome = await op(env).then((value) => ({ value }), (error) => ({ error }));
-      env.local[when] = null;
-      env.session[when] = null;
+      for (const area of areas) area[when] = null;
       await interrupted;
       await env.s.syncNow().catch(() => {});
       await quiet();
@@ -412,6 +442,85 @@ async function atEveryStep(prepare, op, interrupt, check, { pause = false } = {}
     }
   }
 }
+
+/**
+ * Runs `op` again and again in a worker that dies at its 1st, 2nd, ... storage or alarm step.
+ * Whatever secret is left must have the alarm that removes it.
+ */
+async function killAtEveryStep(prepare, op, check = () => {}) {
+  for (let step = 1; ; step++) {
+    const env = await prepare();
+    let n = 0;
+    const dead = signal();
+    let killed = false;
+    const hook = () => {
+      if (++n < step) return null;
+      killed = true;
+      dead.fire();
+      return new Promise(() => {}); // the worker is gone: nothing after this step happens
+    };
+    const areas = [env.local, env.session, env.alarmHooks];
+    for (const area of areas) area.after = hook;
+    await Promise.race([op(env), dead.promise]);
+    await quiet();
+    for (const area of areas) area.after = null;
+    const at = `step ${step}`;
+    const { vaultKey, lastActivity, signIn2fa } = env.session.data;
+    if (vaultKey) assert.ok(env.alarms.get("keyra-lock")?.when <= lastActivity + 10 * MINUTE, `${at}: lock alarm`);
+    if (signIn2fa) assert.ok(env.alarms.get("keyra-2fa")?.when <= signIn2fa.expiresAt, `${at}: 2fa alarm`);
+    await check(env, at);
+    if (!killed) return step - 1;
+  }
+}
+
+test("a worker killed at any step leaves no secret without its alarm", async () => {
+  const asks2fa = async () => {
+    const env = await setup();
+    env.api.code = "123456";
+    return env;
+  };
+  assert.ok(await killAtEveryStep(asks2fa, ({ s }) => s.signIn(creds())) >= 4);
+  assert.ok(await killAtEveryStep(() => signedIn({ unlocked: false }), ({ s }) => s.unlock(PASSWORD)) >= 4);
+});
+
+test("a killed re-opening does not move the lock alarm of the open session", async () => {
+  const prepare = async () => {
+    const env = await waiting(signedIn());
+    await env.s.resume();
+    skew = 5 * MINUTE;
+    env.session.data.signIn2fa.expiresAt += skew;
+    return env;
+  };
+  await killAtEveryStep(prepare, ({ s }) => s.signIn2fa("123456"));
+});
+
+test("worker start: expired secrets are removed, others get their alarms back", async () => {
+  const { session, alarms } = await waiting(signedIn());
+  alarms.clear();
+  await (await restart()).resume();
+  assert.ok(session.data.vaultKey && session.data.signIn2fa);
+  assert.equal(alarms.get("keyra-lock").when, session.data.lastActivity + 10 * MINUTE);
+  assert.equal(alarms.get("keyra-2fa").when, session.data.signIn2fa.expiresAt);
+  assert.ok(alarms.has("keyra-sync"));
+  skew = 5 * MINUTE;
+  await (await restart()).resume();
+  assert.ok(session.data.vaultKey && !session.data.signIn2fa);
+  skew = 10 * MINUTE;
+  await (await restart()).resume();
+  assert.deepEqual(session.data, {});
+});
+
+test("the check at worker start does not disturb an unlock that woke the worker", async () => {
+  const { session } = await signedIn();
+  skew = 20 * MINUTE;
+  const s2 = await restart();
+  const resumed = s2.resume();
+  await s2.touch();
+  await s2.unlock(PASSWORD);
+  await resumed;
+  assert.ok(session.data.vaultKey);
+  await s2.syncNow();
+});
 
 test("lock() at any step of an unlock wins", async () => {
   const steps = await atEveryStep(
@@ -484,29 +593,20 @@ test("locking drops a sign-in waiting for its code: its key opens the stored vau
 });
 
 test("a worker killed at any step of a sign-in leaves a usable state", async () => {
-  for (let step = 1, killed = true; killed; step++) {
+  let before;
+  const prepare = async () => {
     const env = await waiting(signedIn({ unlocked: false }));
-    const before = structuredClone(env.local.data);
-    killed = false;
-    let n = 0;
-    const dead = signal();
-    const hook = () => {
-      if (++n !== step) return null;
-      killed = true;
-      dead.fire();
-      return new Promise(() => {});
-    };
-    env.local.after = hook;
-    env.session.after = hook;
-    await Promise.race([env.s.signIn2fa("123456"), dead.promise]);
-    env.local.after = null;
-    env.session.after = null;
+    await env.s.resume(); // arms the 2FA alarm
+    before = structuredClone(env.local.data);
+    return env;
+  };
+  await killAtEveryStep(prepare, ({ s }) => s.signIn2fa("123456"), async (env, at) => {
     if (env.local.data.account.sessionId === before.account.sessionId) assert.deepEqual(env.local.data, before);
-    assert.equal(env.api.sessions.get(env.local.data.account.sessionId).refresh, storedRefresh(env.local), `step ${step}`);
+    assert.equal(env.api.sessions.get(env.local.data.account.sessionId).refresh, storedRefresh(env.local), at);
     const s2 = await restart();
-    if ((await s2.accountState()).state === "unlocked") assert.equal((await s2.accountCall("items")).logins.length, 0);
+    if ((await s2.accountState()).state === "unlocked") assert.equal((await s2.accountCall("items")).logins.length, env.api.sync.pulls.length ? 1 : 0, at);
     else await assert.rejects(s2.accountCall("items"), { code: "locked" });
-  }
+  });
 });
 
 // --- edits ---
@@ -588,6 +688,58 @@ test("sign-out works while locked, and never waits for the server", async () => 
   api.before = () => new Promise(() => {});
   await s.signOut();
   assert.deepEqual(local.data, {});
+});
+
+test("a forced sign-out locks even when the store cannot be opened", async () => {
+  const { session, local } = await signedIn();
+  const s2 = await restart();
+  const real = globalThis.indexedDB;
+  globalThis.indexedDB = { open: () => { throw new Error("no database"); } };
+  await assert.rejects(s2.signOut({ force: true }), /no database/);
+  assert.deepEqual(session.data, {});
+  assert.ok(local.data.account);
+  globalThis.indexedDB = real;
+  await s2.signOut({ force: true });
+  assert.deepEqual(local.data, {});
+});
+
+test("the sync alarm survives a temporary failure, not a lock", async () => {
+  const { alarms } = await signedIn();
+  const s2 = await restart();
+  await s2.resume();
+  const real = globalThis.indexedDB;
+  globalThis.indexedDB = { open: () => { throw new Error("no database"); } };
+  await s2.handleAlarm("keyra-sync");
+  globalThis.indexedDB = real;
+  assert.ok(alarms.has("keyra-sync"));
+  await s2.lock();
+  alarms.set("keyra-sync", {});
+  skew = 10_000;
+  await s2.handleAlarm("keyra-sync");
+  assert.ok(!alarms.has("keyra-sync"));
+});
+
+test("listeners hear about a sync that changed items, also one that failed halfway", async () => {
+  const { s, api } = await signedIn();
+  const heard = [];
+  s.onSessionChange((what) => heard.push(what));
+  await s.syncNow();
+  assert.deepEqual(heard, []);
+  api.sync.write(login({ id: uid(2) }));
+  await s.syncNow();
+  assert.deepEqual(heard, ["items"]);
+
+  api.online = false;
+  await s.accountCall("save", NEW);
+  await s.syncNow();
+  api.online = true;
+  api.sync.write(login({ id: uid(3) }));
+  api.after = async (path) => {
+    if (path === "/v1/sync") api.syncError = { status: 500, body: { error: "internal_error" } };
+  };
+  await s.syncNow(); // pulls, then fails to push
+  assert.equal((await s.accountState()).account.sync, "error");
+  assert.deepEqual(heard, ["items", "items"]);
 });
 
 test("the account stays listed until its local data is gone", async () => {
@@ -743,29 +895,19 @@ test("signOut() at any step of a token rotation leaves nothing", async () => {
 });
 
 test("a worker killed at any step of a sign-out: still signed in and locked or unlocked, or all gone", async () => {
-  for (let step = 1, killed = true; killed; step++) {
+  const prepare = async () => {
     const env = await signedIn();
-    killed = false;
-    let n = 0;
-    const dead = signal();
-    const hook = () => {
-      if (++n !== step) return null;
-      killed = true;
-      dead.fire();
-      return new Promise(() => {});
-    };
-    env.local.after = hook;
-    env.session.after = hook;
-    await Promise.race([env.s.signOut(), dead.promise]);
-    env.local.after = null;
-    env.session.after = null;
+    await env.s.applyAutoLock();
+    return env;
+  };
+  await killAtEveryStep(prepare, ({ s }) => s.signOut(), async (env, at) => {
     const records = (await (await openStore()).allRecords()).length;
-    if (!env.local.data.account) assert.deepEqual([env.local.data, records], [{}, 0], `step ${step}`);
+    if (!env.local.data.account) assert.deepEqual([env.local.data, records], [{}, 0], at);
     const s2 = await restart();
     await s2.signOut();
-    assert.deepEqual([env.local.data, env.session.data], [{}, {}], `step ${step}`);
+    assert.deepEqual([env.local.data, env.session.data], [{}, {}], at);
     await quiet();
-  }
+  });
 });
 
 // --- sync state ---
@@ -900,5 +1042,5 @@ test("listeners hear about unlocking, locking and signing out", async () => {
   await s.lock();
   await s.unlock(PASSWORD);
   await s.signOut({ force: true });
-  assert.deepEqual(heard, ["unlocked", "locked", "unlocked", "locked", "signingOut", "signedOut"]);
+  assert.deepEqual(heard, ["unlocked", "locked", "unlocked", "locked", "locked", "signedOut"]);
 });

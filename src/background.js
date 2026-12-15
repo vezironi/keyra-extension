@@ -43,8 +43,18 @@ async function addHistory(password) {
 // ---------------------------------------------------------------------------
 // The account session: what its changes mean here.
 
-/** Moves on sign-out: captured logins from before it must not be written back. */
+/** Moves in the same turn of withState that removes the captured logins. */
 let signOuts = 0;
+
+/**
+ * Writes captured data (`pending:<tab>`, `user:<tab>`) unless a sign-out finished since
+ * `before`, the value of `signOuts` when the data came in. One that finishes later removes it.
+ */
+const captureSet = (before, key, value) =>
+  account.withState(async () => {
+    if (before === signOuts) await sessionSet(key, value);
+  });
+const captureRemove = (keys) => account.withState(() => sessionRemove(keys));
 
 /** The vault opened, closed or is another one: nothing shown for pages is valid anymore. */
 function vaultChanged() {
@@ -58,9 +68,11 @@ function vaultChanged() {
 }
 
 account.onSessionChange((what) => {
-  if (what === "signingOut") signOuts++;
-  else vaultChanged();
+  if (what === "signedOut") signOuts++;
+  vaultChanged();
 });
+
+void account.resume();
 
 chrome.alarms.onAlarm.addListener((alarm) => void account.handleAlarm(alarm.name));
 
@@ -145,6 +157,7 @@ function toast(tabId, text) {
 const recentCaptures = new Map();
 
 async function onCapture(sender, { username = "", password = "", currentPassword = "" }) {
+  const before = signOuts;
   const tab = sender.tab;
   if (!tab?.id || !isWeb(tab.url) || !password || password.length > 4096 || username.length > 4096) return;
   if (!sameSite(sender.url || tab.url, tab.url)) return;
@@ -163,7 +176,6 @@ async function onCapture(sender, { username = "", password = "", currentPassword
   if (Date.now() - (recentCaptures.get(key) || 0) < 10_000) return;
   recentCaptures.set(key, Date.now());
 
-  const before = signOuts;
   let status;
   try {
     status = await call("check", { url: tab.url, username, password, currentPassword });
@@ -171,9 +183,9 @@ async function onCapture(sender, { username = "", password = "", currentPassword
     if (codeOf(e) !== "locked") return;
     status = { status: "locked" };
   }
-  if (status.status === "exists" || before !== signOuts) return;
+  if (status.status === "exists") return;
 
-  await sessionSet(`pending:${tab.id}`, {
+  await captureSet(before, `pending:${tab.id}`, {
     kind: status.status === "changed" ? "update" : "save",
     locked: status.status === "locked",
     name: status.name || host,
@@ -188,20 +200,20 @@ async function onCapture(sender, { username = "", password = "", currentPassword
   setTimeout(() => void offerPending(tab.id), 1200);
 }
 
-async function takePending(tabId) {
-  const before = signOuts;
-  const p = await sessionGet(`pending:${tabId}`);
-  if (!p) return null;
-  if (Date.now() - p.at > PENDING_TTL || p.shows >= PENDING_MAX_SHOWS) {
-    await sessionRemove(`pending:${tabId}`);
-    return null;
-  }
-  if (before !== signOuts) return null;
-  p.shows += 1;
-  await sessionSet(`pending:${tabId}`, p);
-  // The page never sees the password.
-  return { kind: p.kind, locked: p.locked, name: p.name, username: p.username, host: p.host, at: p.at };
-}
+// One turn for reading and writing: an entry removed in between must not come back.
+const takePending = (tabId) =>
+  account.withState(async () => {
+    const p = await sessionGet(`pending:${tabId}`);
+    if (!p) return null;
+    if (Date.now() - p.at > PENDING_TTL || p.shows >= PENDING_MAX_SHOWS) {
+      await sessionRemove(`pending:${tabId}`);
+      return null;
+    }
+    p.shows += 1;
+    await sessionSet(`pending:${tabId}`, p);
+    // The page never sees the password.
+    return { kind: p.kind, locked: p.locked, name: p.name, username: p.username, host: p.host, at: p.at };
+  });
 
 async function offerPending(tabId) {
   const p = await takePending(tabId);
@@ -209,6 +221,7 @@ async function offerPending(tabId) {
 }
 
 async function pendingAction(tabId, action) {
+  const before = signOuts;
   const p = await sessionGet(`pending:${tabId}`);
   if (!p) return { done: "gone" };
   if (action === "never") {
@@ -216,7 +229,7 @@ async function pendingAction(tabId, action) {
     await setSettings({ never: [...new Set([...s.never, p.host])] });
   }
   if (action !== "save") {
-    await sessionRemove(`pending:${tabId}`);
+    await captureRemove(`pending:${tabId}`);
     return { done: action };
   }
 
@@ -225,6 +238,8 @@ async function pendingAction(tabId, action) {
   const url = isWeb(tab.url) && siteHost(tab.url) === p.host ? tab.url : `https://${p.host}/`;
   // Checked again: the vault may have been locked when the login was captured.
   const status = await call("check", { url, username: p.username, password: p.password, currentPassword: p.currentPassword });
+  // Captured for an account that is gone: not for the app or the next account.
+  if (before !== signOuts) return { done: "gone" };
   let done = "exists";
   if (status.status === "changed") {
     await call("update", { id: status.id, password: p.password, username: p.username });
@@ -233,7 +248,7 @@ async function pendingAction(tabId, action) {
     await call("save", { url, username: p.username, password: p.password });
     done = "saved";
   }
-  await sessionRemove(`pending:${tabId}`);
+  await captureRemove(`pending:${tabId}`);
   void updateBadge(tabId, tab.url);
   return { done };
 }
@@ -250,8 +265,10 @@ async function pageInfo(sender) {
   const base = { inlineMenu: settings.inlineMenu, autoCopyTotp: settings.autoCopyTotp };
   if (!tab?.id || !isWeb(tab.url) || !sameSite(sender.url || tab.url, tab.url)) return { ...base, state: "cross-site", logins: [] };
 
+  // In account mode the vault is already in memory, and every answer must check the auto-lock.
+  const inAccount = (await getMode()) === "account";
   const cached = pageCache.get(tab.id);
-  if (cached && cached.url === tab.url && Date.now() - cached.at < 5000) return { ...base, ...cached.info };
+  if (cached && !inAccount && cached.url === tab.url && Date.now() - cached.at < 5000) return { ...base, ...cached.info };
   const before = pageEpoch;
   let info;
   try {
@@ -260,7 +277,7 @@ async function pageInfo(sender) {
     const code = codeOf(e);
     info = { state: code === "not_paired" || code === "signed_out" ? "unpaired" : code === "locked" ? "locked" : "offline", logins: [] };
   }
-  if (before === pageEpoch) pageCache.set(tab.id, { url: tab.url, at: Date.now(), info });
+  if (before === pageEpoch && !inAccount) pageCache.set(tab.id, { url: tab.url, at: Date.now(), info });
   return { ...base, ...info };
 }
 
@@ -299,7 +316,7 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
 });
 chrome.tabs.onRemoved.addListener((tabId) => {
   pageCache.delete(tabId);
-  void chrome.storage.session.remove([`pending:${tabId}`, `user:${tabId}`]);
+  void captureRemove([`pending:${tabId}`, `user:${tabId}`]);
 });
 
 // ---------------------------------------------------------------------------
@@ -425,11 +442,12 @@ async function popupState() {
   };
 }
 
-// Sent by the popup on its own; everything else it sends is something the user did.
-const PASSIVE = new Set(["state", "sync"]);
+// Everything the popup sends restarts the auto-lock, except what it sends on its own and what
+// must lock without waiting for anything.
+const NO_TOUCH = new Set(["state", "sync", "lock", "signOut"]);
 
 async function fromPopup(msg) {
-  if (!PASSIVE.has(msg.type)) await account.touch();
+  if (!NO_TOUCH.has(msg.type)) await account.touch();
   const tab = msg.tabId !== undefined ? await chrome.tabs.get(msg.tabId) : null;
   switch (msg.type) {
     case "state":
@@ -514,7 +532,7 @@ async function fromContent(msg, sender) {
       return {};
     case "rememberUsername": {
       const host = siteHost(sender.tab?.url);
-      if (host && msg.username && msg.username.length < 512) await sessionSet(`user:${sender.tab.id}`, { username: msg.username, host, at: Date.now() });
+      if (host && msg.username && msg.username.length < 512) await captureSet(signOuts, `user:${sender.tab.id}`, { username: msg.username, host, at: Date.now() });
       return {};
     }
     case "getPending":

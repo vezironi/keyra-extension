@@ -66,13 +66,22 @@ export function installChrome() {
   const origin = `chrome-extension://${id}/`;
   const onChanged = event();
   const alarms = new Map();
+  /** Like the storage hooks, for alarms. */
+  const alarmHooks = { before: null, after: null };
+  const alarmStep = (op, apply) => async (name, info) => {
+    if (alarmHooks.before) await alarmHooks.before(op, name);
+    const result = apply(name, info);
+    if (alarmHooks.after) await alarmHooks.after(op, name);
+    return result;
+  };
   const tabs = new Map();
   const log = { badges: new Map(), tabMessages: [], opened: [], popups: 0 };
   const chrome = {
     storage: { local: new Area("local", onChanged), session: new Area("session", onChanged), onChanged },
     alarms: {
-      create: async (name, info) => void alarms.set(name, info),
-      clear: async (name) => alarms.delete(name),
+      create: alarmStep("create", (name, info) => void alarms.set(name, info)),
+      clear: alarmStep("clear", (name) => alarms.delete(name)),
+      get: alarmStep("get", (name) => alarms.has(name) ? { name, scheduledTime: alarms.get(name).when } : undefined),
       onAlarm: event(),
     },
     runtime: { id, getURL: (path) => origin + path.replace(/^\//, ""), onMessage: event(), onInstalled: event() },
@@ -99,5 +108,5 @@ export function installChrome() {
     contextMenus: { removeAll: () => {}, create: () => {}, onClicked: event() },
   };
   globalThis.chrome = chrome;
-  return { chrome, local: chrome.storage.local, session: chrome.storage.session, alarms, tabs, log, origin };
+  return { chrome, local: chrome.storage.local, session: chrome.storage.session, alarms, alarmHooks, tabs, log, origin };
 }

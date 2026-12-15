@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { installChrome } from "./chrome-mock.js";
 import { EMAIL, FakeApi, PASSWORD, SERVER, vectors } from "./fake-api.js";
+import { seal, unb64 } from "../src/lib/account/crypto.js";
 
 const env = installChrome();
 const { chrome, local, session, tabs, log, origin } = env;
@@ -16,7 +17,11 @@ globalThis.fetch = async (url, init) => {
   if (!app) throw new TypeError("connection refused");
   return new Response(JSON.stringify(app(JSON.parse(init.body))));
 };
+// What an earlier worker left behind, long past its time.
+session.data = { vaultKey: vectors.vaultKey, lastActivity: 1, signIn2fa: { challenge: "c", expiresAt: 1 } };
 await import("../src/background.js");
+await new Promise((r) => setTimeout(r, 30));
+const afterStart = structuredClone(session.data);
 
 const MINUTE = 60_000;
 const realNow = Date.now;
@@ -67,6 +72,10 @@ test("state: choose, then the account; the session is closed to pages", async ()
   assert.equal((await popup("state")).state, "locked");
   await assert.rejects(popup("items"), { code: "locked" });
   await assert.rejects(popup("setMode", { mode: "app" }), { code: "account_exists" });
+});
+
+test("a starting worker removes expired secrets", () => {
+  assert.deepEqual(afterStart, {});
 });
 
 test("a paired browser keeps using the app", async () => {
@@ -175,12 +184,104 @@ test("signing out forgets captured logins, also one being shown or checked", asy
   await settled();
   assert.deepEqual(session.data, {});
 
-  await signIn();
-  const capture = send({ type: "capture", username: "eve", password: "captured2" }, page);
+});
+
+/** Signed in and unlocked without a key derivation. */
+function seedSignedIn() {
+  const tokens = api.handle("POST", "/v1/auth/login", { email: EMAIL, authKey: vectors.authKey, deviceName: "test" }).body;
+  local.data = {
+    mode: "account",
+    account: {
+      server: SERVER, email: EMAIL, kdf: vectors.kdf, kdfSalt: vectors.salt, wrappedVaultKey: vectors.wrappedVaultKey,
+      sessionId: tokens.sessionId, refresh: seal(unb64(vectors.vaultKey), tokens.refreshToken, "keyra-ext-refresh-v1"),
+    },
+  };
+  session.data = { vaultKey: vectors.vaultKey, accessToken: tokens.accessToken, lastActivity: Date.now() };
+}
+
+test("nothing captured at any step of a sign-out stays behind", async () => {
+  const other = { ...tab, id: 2 };
+  for (let step = 1, reached = true; reached; step++) {
+    for (const when of ["before", "after"]) {
+      seedSignedIn();
+      session.data["pending:2"] = { kind: "save", name: "x", username: "u", password: "shown", host: "example.com", at: Date.now(), shows: 0 };
+      reached = false;
+      let n = 0;
+      let work;
+      let during = true;
+      const start = () => {
+        reached = true;
+        during = !!local.data.account;
+        work = Promise.all([
+          send({ type: "capture", username: "eve", password: `typed-${when}-${step}` }, page),
+          send({ type: "rememberUsername", username: "eve" }, page),
+          send({ type: "getPending" }, { ...page, tab: other }),
+        ]);
+      };
+      // Their writes are slow: an unguarded one lands after the sign-out.
+      session.before = async (op, values) => {
+        if (op === "set" && Object.keys(values).some((k) => /^(pending|user):/.test(k))) await settled();
+        else if (when === "before" && ++n === step) start();
+      };
+      session.after = () => { if (when === "after" && ++n === step) start(); };
+      local.before = () => { if (when === "before" && ++n === step) start(); };
+      local.after = () => { if (when === "after" && ++n === step) start(); };
+      await popup("signOut", { force: true });
+      await work;
+      await settled();
+      await settled();
+      session.before = session.after = local.before = local.after = null;
+      // Once the account is gone a page may have its username remembered again, as before.
+      if (!during) delete session.data["user:1"];
+      assert.deepEqual(session.data, {}, `${when} ${step}`);
+      if (!reached) break;
+    }
+  }
+});
+
+test("a username remembered while signing out is removed", async () => {
+  seedSignedIn();
+  let work;
+  session.before = async (op, values) => {
+    if (op === "set" && "user:1" in values) await settled();
+  };
+  local.before = (op) => {
+    if (op === "remove") work ??= send({ type: "rememberUsername", username: "eve" }, page);
+  };
   await popup("signOut", { force: true });
-  await capture;
+  await work;
   await settled();
+  session.before = local.before = null;
   assert.deepEqual(session.data, {});
+});
+
+test("lock and sign-out do not wait for the activity check", async () => {
+  for (const type of ["lock", "signOut"]) {
+    seedSignedIn();
+    const ops = [];
+    session.before = (op) => void ops.push(op);
+    await popup(type, { force: true });
+    session.before = null;
+    assert.ok(!ops.includes("set"), type);
+    assert.deepEqual(session.data, {});
+  }
+});
+
+test("login names are not served from the cache past the auto-lock", async () => {
+  seedSignedIn();
+  await popup("sync");
+  skew = 10 * MINUTE - 1000;
+  assert.equal((await send({ type: "pageInfo" }, page)).result.logins.length, 1);
+  skew = 10 * MINUTE + 1000;
+  const info = (await send({ type: "pageInfo" }, page)).result;
+  assert.deepEqual([info.state, info.logins], ["locked", []]);
+});
+
+test("the badge is right after the first sync", async () => {
+  await signIn();
+  await popup("sync");
+  await settled();
+  assert.equal(log.badges.get(1), "1");
 });
 
 test("show opens the popup in account mode, or a tab when it cannot", async () => {

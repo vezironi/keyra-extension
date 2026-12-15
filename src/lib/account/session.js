@@ -19,7 +19,7 @@ import { getSettings } from "../settings.js";
 import { createClient, login, login2fa, parseServer } from "./api.js";
 import { b64, deriveKeys, open, seal, unb64, unwrapVaultKey } from "./crypto.js";
 import { handleRequest } from "./requests.js";
-import { openStore } from "./store.js";
+import { keyOf, openStore } from "./store.js";
 import { loadItems, queueItem, syncOnce } from "./sync.js";
 
 export const DEFAULT_SERVER = "https://api.keyra.live";
@@ -70,8 +70,9 @@ function getStore() {
 const listeners = [];
 
 /**
- * Calls `fn` with "unlocked", "locked", "signingOut" (right before the captured logins are
- * removed) or "signedOut".
+ * Calls `fn` with "unlocked", "locked", "items" (a sync changed the vault) or "signedOut".
+ * "signedOut" comes in the same withState turn as the removal of the captured logins: who
+ * writes one has to check for it inside withState.
  */
 export function onSessionChange(fn) {
   listeners.push(fn);
@@ -117,20 +118,39 @@ const isPast = (deadline, lastActivity) => deadline !== null && (Date.now() >= d
 
 /** Locks when the time is up, otherwise sets the alarm. Call it after the setting changed. */
 export function applyAutoLock() {
+  return withState(checkAutoLock);
+}
+
+/** Runs inside withState. Resolves to whether the vault is open. */
+async function checkAutoLock() {
+  const { vaultKey, lastActivity } = await chrome.storage.session.get(["vaultKey", "lastActivity"]);
+  if (!vaultKey) return false;
+  const deadline = await lockTime(lastActivity);
+  if (isPast(deadline, lastActivity)) {
+    clearing = dropSecrets();
+    await clearing;
+    return false;
+  }
+  if (deadline === null) await chrome.alarms.clear(ALARM_LOCK);
+  else await chrome.alarms.create(ALARM_LOCK, { when: deadline });
+  return true;
+}
+
+/**
+ * Call it first thing when the worker starts. An earlier worker may have died before it
+ * could remove a secret, or an alarm may be gone. It looks only at what is stored and takes
+ * its turn before anything the event that woke the worker can start.
+ */
+export function resume() {
   return withState(async () => {
-    const { vaultKey, lastActivity } = await chrome.storage.session.get(["vaultKey", "lastActivity"]);
-    if (!vaultKey) return;
-    const deadline = await lockTime(lastActivity);
-    if (isPast(deadline, lastActivity)) {
-      clearing = dropSecrets();
-      await clearing;
-    } else if (deadline === null) {
-      void chrome.alarms.clear(ALARM_LOCK);
-    } else {
-      void chrome.alarms.create(ALARM_LOCK, { when: deadline });
-    }
+    const { signIn2fa } = await chrome.storage.session.get("signIn2fa");
+    if (signIn2fa && Date.now() >= signIn2fa.expiresAt) await chrome.storage.session.remove("signIn2fa");
+    else if (signIn2fa) await chrome.alarms.create(ALARM_2FA, { when: signIn2fa.expiresAt });
+    if ((await checkAutoLock()) && !(await chrome.alarms.get(ALARM_SYNC))) await startSyncAlarm();
   });
 }
+
+const startSyncAlarm = () => chrome.alarms.create(ALARM_SYNC, { periodInMinutes: SYNC_MINUTES });
 
 /** The user did something: the auto-lock time starts again. Never revives an expired session. */
 export async function touch() {
@@ -166,16 +186,26 @@ function assertOpen(session) {
   if (session.epoch !== epoch) throw fail("locked");
 }
 
-/** Puts the secrets in place. Runs inside withState; false when `at` is over. */
+/**
+ * Puts the secrets in place. Runs inside withState; false when `at` is over. The alarm comes
+ * first, so a worker killed in between leaves no open vault that nothing locks; one that is
+ * already earlier stays, it belongs to a session that is still open.
+ */
 async function openVault(at, vaultKey, accessToken) {
+  const lastActivity = Date.now();
+  const deadline = await lockTime(lastActivity);
+  if (deadline !== null) {
+    const armed = await chrome.alarms.get(ALARM_LOCK);
+    if (!(armed?.scheduledTime <= deadline)) await chrome.alarms.create(ALARM_LOCK, { when: deadline });
+  }
   if (at !== epoch) return false;
-  await chrome.storage.session.set({ vaultKey: b64(vaultKey), lastActivity: Date.now(), ...(accessToken && { accessToken }) });
+  await chrome.storage.session.set({ vaultKey: b64(vaultKey), lastActivity, ...(accessToken && { accessToken }) });
   return at === epoch;
 }
 
 async function afterOpening() {
   notify("unlocked");
-  void chrome.alarms.create(ALARM_SYNC, { periodInMinutes: SYNC_MINUTES });
+  await startSyncAlarm();
   await applyAutoLock();
   syncSoon();
 }
@@ -248,23 +278,25 @@ export async function signIn({ server, email, password }) {
   }
   const expiresAt = Date.now() + CODE_TTL;
   await withState(async () => {
+    await chrome.alarms.create(ALARM_2FA, { when: expiresAt }); // first: see openVault()
     if (!isCurrent()) throw fail("cancelled");
     await chrome.storage.session.set({ signIn2fa: { ...who, kdf, kdfSalt, challenge, wrapKey: b64(wrapKey), expiresAt } });
   });
   wrapKey.fill(0);
-  void chrome.alarms.create(ALARM_2FA, { when: expiresAt });
   return { status: "2fa" };
 }
 
-let checking = null; // { challenge, promise }: a code is spent once, also when it is sent twice
+let checking = null; // { challenge, isCurrent, promise }: a code is spent once, also when it is sent twice
 
 /** Finishes a waiting sign-in. After "invalid_code" another code can be tried. */
 export async function signIn2fa(code) {
   const isCurrent = signInGuard();
   const waiting = await waitingSignIn();
+  // Once its code is accepted the waiting sign-in is gone, but the sign-in is not over yet.
+  if (!waiting && checking?.isCurrent()) return checking.promise;
   if (!waiting) throw fail("invalid_challenge");
   if (checking?.challenge !== waiting.challenge) {
-    const run = { challenge: waiting.challenge };
+    const run = { challenge: waiting.challenge, isCurrent };
     run.promise = checkCode(waiting, code, isCurrent).finally(() => {
       if (checking === run) checking = null;
     });
@@ -278,9 +310,11 @@ async function checkCode({ server, email, kdf, kdfSalt, challenge, wrapKey }, co
   try {
     res = await login2fa({ server, challenge, code: String(code).replace(/\s/g, "") });
   } catch (e) {
-    if (e.code === "invalid_challenge") await dropWaiting(challenge);
+    // After the others the same challenge can be tried again.
+    if (e.code === "invalid_challenge" || e.code === "bad_response") await dropWaiting(challenge);
     throw e;
   }
+  await dropWaiting(challenge); // spent, however the rest goes
   await finishSignIn({ server, email, kdf, kdfSalt, wrappedVaultKey: res.wrappedVaultKey }, res.tokens, unb64(wrapKey), isCurrent);
   return { status: "done" };
 }
@@ -322,7 +356,6 @@ async function finishSignIn(account, tokens, wrapKey, isCurrent) {
       const refresh = seal(vaultKey, tokens.refreshToken, REFRESH_AAD);
       await chrome.storage.local.set({ account: { ...account, sessionId: tokens.sessionId, refresh }, mode: "account" });
       saved = true;
-      await chrome.storage.session.remove("signIn2fa");
       return openVault(at, vaultKey, tokens.accessToken);
     }));
   } catch (e) {
@@ -358,30 +391,42 @@ function endServerSession(server, tokens) {
 // ---------------------------------------------------------------------------
 // Signing out
 
-/** Removes the account and its data. Throws "unsynced" when edits would be lost, unless `force`. */
+/**
+ * Removes the account and its data. Throws "unsynced" when edits would be lost, unless
+ * `force`, which locks first, whatever happens after that.
+ */
 export async function signOut({ force = false } = {}) {
-  if (force) epoch++; // no edit or unlock already on its way gets in before the store's lock
+  let ended = null;
+  if (force) {
+    epoch++; // no edit or unlock already on its way gets in before the store's lock
+    ended = await serverSession();
+    await lock();
+  }
   const store = await getStore();
-  const ended = await store.exclusive(async () => {
+  await store.exclusive(async () => {
     if (!force && (await store.allPending()).length) throw fail("unsynced");
-    const session = await openSession().catch(() => null);
-    const tokens = session && (await loadTokens(session).catch(() => null));
-    session?.key.fill(0);
-
+    ended ??= await serverSession();
     accountEpoch++;
     await lock();
     await store.clear();
-    notify("signingOut");
     // Last: a worker killed before this point still shows the account, so it can be repeated.
     await withState(async () => {
       const captured = Object.keys(await chrome.storage.session.get(null)).filter((k) => /^(pending|user):/.test(k));
       await chrome.storage.session.remove(captured);
       await chrome.storage.local.remove(["account", "mode"]);
+      notify("signedOut");
     });
-    return tokens && { server: session.account.server, tokens };
   });
-  notify("signedOut");
   if (ended) endServerSession(ended.server, ended.tokens);
+}
+
+/** What ending the server session takes, or null while locked: its token is sealed. */
+async function serverSession() {
+  const session = await openSession().catch(() => null);
+  if (!session) return null;
+  const tokens = await loadTokens(session).catch(() => null);
+  session.key.fill(0);
+  return tokens && { server: session.account.server, tokens };
 }
 
 // ---------------------------------------------------------------------------
@@ -478,6 +523,7 @@ async function syncSession(session) {
   const store = await getStore();
   try {
     if (needsRelogin(await store.getMeta(), session.account)) return;
+    const before = await versions(store);
     assertOpen(session);
     let sync;
     try {
@@ -493,9 +539,19 @@ async function syncSession(session) {
     await store.exclusive(async () => {
       if (session.accountEpoch === accountEpoch) await store.setMeta(meta);
     });
+    // Compared instead of counted: a run that fails can have changed items before.
+    const changed = (await versions(store)) !== before;
+    if (changed && session.accountEpoch === accountEpoch) notify("items");
   } finally {
     session.key.fill(0);
   }
+}
+
+/** Changes when an item does, not when a pending edit is accepted. */
+async function versions(store) {
+  const { records, pending } = await store.snapshot();
+  const nonces = new Map([...records, ...pending].map((r) => [keyOf(r.type, r.id), r.nonce]));
+  return JSON.stringify([...nonces].sort());
 }
 
 function syncFailure(e) {
@@ -588,5 +644,10 @@ async function readIfOpen() {
 export async function handleAlarm(name) {
   if (name === ALARM_LOCK) await applyAutoLock();
   if (name === ALARM_2FA) await waitingSignIn();
-  if (name === ALARM_SYNC) await syncNow({ auto: true }).catch(() => chrome.alarms.clear(ALARM_SYNC)); // nothing to sync while locked
+  if (name === ALARM_SYNC) {
+    await syncNow({ auto: true }).catch((e) => {
+      // Nothing to sync until the next unlock. Anything else may work the next time.
+      if (e.code === "locked" || e.code === "signed_out") return chrome.alarms.clear(ALARM_SYNC);
+    });
+  }
 }
