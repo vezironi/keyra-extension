@@ -154,7 +154,9 @@ export function createClient({ server, getTokens, setTokens, fetch }) {
     async pull(since, resume) {
       if (!Number.isInteger(since) || since < 0) throw fail("invalid_request");
       const res = await authed("GET", `/v1/sync?since=${since}${resume ? "&resume=1" : ""}`);
-      if (!Number.isInteger(res.seq) || !Array.isArray(res.records)) throw fail("bad_response");
+      const ok = Number.isInteger(res.seq) && Array.isArray(res.records)
+        && typeof res.hasMore === "boolean" && typeof res.fullResync === "boolean";
+      if (!ok) throw fail("bad_response");
       return res;
     },
     async push(changes) {

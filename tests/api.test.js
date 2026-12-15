@@ -206,7 +206,11 @@ test("non-JSON error body gives a stable http_<status> code", async () => {
 
 test("malformed success bodies are errors", async () => {
   const st = store(TOKENS(1));
-  for (const body of ["not json", "{}", "null", JSON.stringify({ seq: "x", records: [] })]) {
+  const bodies = [
+    "not json", "{}", "null", JSON.stringify({ seq: "x", records: [] }),
+    JSON.stringify({ ...syncBody, hasMore: undefined }), JSON.stringify({ ...syncBody, fullResync: "false" }),
+  ];
+  for (const body of bodies) {
     const f = fake(() => new Response(body, { status: 200 }));
     await assert.rejects(createClient({ server: SERVER, ...st, fetch: f }).pull(0, false), (e) => e instanceof ApiError && e.code === "bad_response");
   }
