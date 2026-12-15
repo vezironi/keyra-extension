@@ -35,15 +35,10 @@ async function sessionGet(key) {
 const sessionSet = (key, value) => chrome.storage.session.set({ [key]: value });
 const sessionRemove = (key) => chrome.storage.session.remove(key);
 
-async function addHistory(password) {
-  const history = (await sessionGet("history")) || [];
-  await sessionSet("history", [{ password, at: Date.now() }, ...history].slice(0, HISTORY_MAX));
-}
-
 // ---------------------------------------------------------------------------
 // The account session: what its changes mean here.
 
-/** Moves in the same turn of withState that removes the captured logins. */
+/** Moves in the same turn of withState that removes the captured logins and generated passwords. */
 let signOuts = 0;
 
 /**
@@ -55,6 +50,14 @@ const captureSet = (before, key, value) =>
     if (before === signOuts) await sessionSet(key, value);
   });
 const captureRemove = (keys) => account.withState(() => sessionRemove(keys));
+
+/** Keeps a generated password for the popup's list, unless a sign-out finished since `before`, as in captureSet. */
+const addHistory = (before, password) =>
+  account.withState(async () => {
+    if (before !== signOuts) return;
+    const history = (await sessionGet("history")) || [];
+    await sessionSet("history", [{ password, at: Date.now() }, ...history].slice(0, HISTORY_MAX));
+  });
 
 /** The vault opened, closed or is another one: nothing shown for pages is valid anymore. */
 function vaultChanged() {
@@ -140,10 +143,10 @@ async function fillPassword(tab, password, frameId) {
   return { filled: results.some((r) => r.filled) };
 }
 
-async function generateNew() {
+async function generateNew(before = signOuts) {
   const { generator } = await getSettings();
   const password = generate(generator);
-  await addHistory(password);
+  await addHistory(before, password);
   return password;
 }
 
@@ -339,8 +342,9 @@ async function autofillTab(tab) {
 
 async function generateInto(tab, frameId) {
   if (!tab?.id) return;
+  const before = signOuts;
   await account.touch();
-  const password = await generateNew();
+  const password = await generateNew(before);
   const r = await fillPassword(tab, password, frameId);
   chrome.tabs.sendMessage(tab.id, { type: "copy", text: password, toast: t(r.filled ? "generatedFilled" : "generatedCopied") }, { frameId: frameId ?? 0 }).catch(() => {});
 }
@@ -490,6 +494,7 @@ async function popupState() {
 const NO_TOUCH = new Set(["state", "lock", "signOut", "cancelPair"]);
 
 async function fromPopup(msg) {
+  const before = signOuts;
   if (!NO_TOUCH.has(msg.type) && msg.auto !== true) await account.touch();
   const tab = msg.tabId !== undefined ? await chrome.tabs.get(msg.tabId) : null;
   switch (msg.type) {
@@ -552,6 +557,9 @@ async function fromPopup(msg) {
       return fillIdentity(tab, msg.id);
     case "fillPassword":
       return fillPassword(tab, msg.password);
+    case "keepPassword":
+      await addHistory(before, msg.password);
+      return {};
     default:
       throw new KeyraError("bad_request");
   }

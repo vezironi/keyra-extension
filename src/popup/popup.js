@@ -533,11 +533,6 @@ async function fillOther(type, id) {
 
 // ----- Generator
 
-async function addHistory(password) {
-  const { history = [] } = await chrome.storage.session.get("history");
-  await chrome.storage.session.set({ history: [{ password, at: Date.now() }, ...history].slice(0, 20) });
-}
-
 function colored(pw) {
   const out = h("div", { class: "gen-out" });
   for (const ch of pw) out.append(/\d/.test(ch) ? h("span", { class: "d" }, ch) : /[^a-zA-Z0-9]/.test(ch) ? h("span", { class: "s" }, ch) : ch);
@@ -560,7 +555,8 @@ async function renderGenerator(view) {
   const keep = async () => {
     if (!saved && password) {
       saved = true;
-      await addHistory(password);
+      // Written by the background, which keeps it from coming back after a sign-out.
+      await bg("keepPassword", { password }).catch(() => {});
     }
   };
 

@@ -663,12 +663,12 @@ test("sign-out with pending changes -> unsynced; force wipes", async () => {
   assert.deepEqual([local.data, session.data], before);
   assert.equal(await pendingOnDisk(), 1);
 
-  Object.assign(session.data, { "pending:4": { password: "x" }, "user:4": { username: "y" }, history: [1] });
+  Object.assign(session.data, { "pending:4": { password: "x" }, "user:4": { username: "y" }, history: [1], other: 1 });
   local.data.pairing = { client: "c" };
   api.online = true;
   await s.signOut({ force: true });
   assert.deepEqual(local.data, { pairing: { client: "c" } });
-  assert.deepEqual(session.data, { history: [1] });
+  assert.deepEqual(session.data, { other: 1 });
   const store = await openStore();
   assert.deepEqual([await store.getMeta(), await store.allRecords(), await store.allPending()], [{}, [], []]);
   assert.equal(alarms.size, 0);

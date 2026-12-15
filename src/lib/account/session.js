@@ -69,8 +69,8 @@ const listeners = [];
 
 /**
  * Calls `fn` with "unlocked", "locked", "items" (a sync changed the vault) or "signedOut".
- * "signedOut" comes in the same withState turn as the removal of the captured logins: who
- * writes one has to check for it inside withState.
+ * "signedOut" comes in the same withState turn as the removal of the captured logins and
+ * generated passwords: who writes one has to check for it inside withState.
  */
 export function onSessionChange(fn) {
   listeners.push(fn);
@@ -409,7 +409,7 @@ export async function signOut({ force = false } = {}) {
     await store.clear();
     // Last: a worker killed before this point still shows the account, so it can be repeated.
     await withState(async () => {
-      const captured = Object.keys(await chrome.storage.session.get(null)).filter((k) => /^(pending|user):/.test(k));
+      const captured = Object.keys(await chrome.storage.session.get(null)).filter((k) => /^(pending|user):|^history$/.test(k));
       await chrome.storage.session.remove(captured);
       await chrome.storage.local.remove(["account", "mode"]);
       notify("signedOut");

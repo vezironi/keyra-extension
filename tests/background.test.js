@@ -89,7 +89,7 @@ test("a paired browser keeps using the app", async () => {
 
 test("pages cannot reach account messages or account data", async () => {
   await signIn();
-  for (const type of ["state", "signIn", "signIn2fa", "cancel2fa", "unlock", "lock", "signOut", "sync", "setMode", "pair", "cancelPair", "activity", "items", "login", "selfTest"]) {
+  for (const type of ["state", "signIn", "signIn2fa", "cancel2fa", "unlock", "lock", "signOut", "sync", "setMode", "pair", "cancelPair", "activity", "keepPassword", "items", "login", "selfTest"]) {
     assert.deepEqual(await send({ type, id: item.id, force: true, mode: null }, page), { ok: false, error: "bad_request" }, type);
   }
   assert.ok(local.data.account && session.data.vaultKey);
@@ -309,11 +309,13 @@ test("nothing captured at any step of a sign-out stays behind", async () => {
           send({ type: "capture", username: "eve", password: `typed-${when}-${step}` }, page),
           send({ type: "rememberUsername", username: "eve" }, page),
           send({ type: "getPending" }, { ...page, tab: other }),
+          send({ type: "generate" }, page),
+          send({ type: "keepPassword", password: `made-${when}-${step}` }, popupPage),
         ]);
       };
       // Their writes are slow: an unguarded one lands after the sign-out.
       session.before = async (op, values) => {
-        if (op === "set" && Object.keys(values).some((k) => /^(pending|user):/.test(k))) await settled();
+        if (op === "set" && Object.keys(values).some((k) => /^(pending|user):|^history$/.test(k))) await settled();
         else if (when === "before" && ++n === step) start();
       };
       session.after = () => { if (when === "after" && ++n === step) start(); };
@@ -324,12 +326,30 @@ test("nothing captured at any step of a sign-out stays behind", async () => {
       await settled();
       await settled();
       session.before = session.after = local.before = local.after = null;
-      // Once the account is gone a page may have its username remembered again, as before.
-      if (!during) delete session.data["user:1"];
+      // Once the account is gone a page may have its username remembered again, as before, and
+      // the generator keeps its passwords again.
+      if (!during) for (const k of ["user:1", "history"]) delete session.data[k];
       assert.deepEqual(session.data, {}, `${when} ${step}`);
       if (!reached) break;
     }
   }
+});
+
+test("generated passwords are kept while locked and in app mode, and removed by signing out", async () => {
+  seedSignedIn();
+  const kept = () => (session.data.history ?? []).map((x) => x.password);
+  const { password } = (await send({ type: "generate" }, page)).result;
+  await Promise.all([popup("keepPassword", { password: "one" }), popup("keepPassword", { password: "two" })]);
+  assert.deepEqual(kept(), ["two", "one", password]);
+  await popup("lock");
+  assert.deepEqual(kept(), ["two", "one", password]);
+  await popup("signOut", { force: true });
+  assert.deepEqual(session.data, {});
+
+  local.data.pairing = { client: "c", token: "t", name: "Chrome", pairedAt: 1 };
+  for (let n = 1; n <= 25; n++) await popup("keepPassword", { password: `${n}` });
+  await popup("unpair");
+  assert.deepEqual([kept().length, kept()[0]], [20, "25"]);
 });
 
 test("a username remembered while signing out is removed", async () => {
