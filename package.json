@@ -1,0 +1,13 @@
+{
+  "name": "keyra-extension",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  },
+  "devDependencies": {
+    "@noble/ciphers": "2.5.0",
+    "@noble/hashes": "2.5.0",
+    "fake-indexeddb": "6.2.9"
+  }
+}
