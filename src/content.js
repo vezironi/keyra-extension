@@ -1,6 +1,10 @@
 // Keyra content script: finds login fields, shows the in-field menu, fills
 // credentials, notices sign-ins to offer saving them, and shows the save bar.
 // All UI lives in a closed shadow root so the page can't style or read it.
+//
+// A page's scripts can focus fields and dispatch events like the user's. Only event.isTrusted
+// tells them apart, so everything that acts looks at it: else a script could have the login
+// filled and read it from the field.
 
 (() => {
   if (window.__keyraContent) return;
@@ -25,6 +29,9 @@
       }
     });
   }
+
+  /** Calls `fn` for the user's clicks on one of our own buttons. */
+  const onUserClick = (node, fn) => node.addEventListener("click", (e) => e.isTrusted && fn());
 
   // -------------------------------------------------------------------------
   // Field detection
@@ -176,6 +183,7 @@
 
   function withFilling(fn) {
     filling = true;
+    userActed = true; // only ever runs because the user asked for it, here or in the popup
     try {
       return fn();
     } finally {
@@ -378,7 +386,8 @@
     .btn.ghost:hover { color:var(--fg); }
     .btn:disabled { opacity:.5; cursor:default; }
     .done { display:flex; align-items:center; gap:8px; font-size:14px; font-weight:600; color:var(--ok); }
-    .done .ok { width:18px; height:18px; }
+    .done.none { color:var(--fg-2); font-weight:500; }
+    .done .ok { flex:none; width:18px; height:18px; }
     @media (prefers-reduced-motion: reduce) {
       * { animation:none !important; transition:none !important; }
     }
@@ -411,7 +420,12 @@
     layer.append(icon, menu);
     // Keep focus in the page field while the user clicks our UI.
     for (const node of [icon, menu]) node.addEventListener("mousedown", (e) => e.preventDefault());
-    icon.addEventListener("click", () => (menuOpen ? closeMenu() : openMenu()));
+    onUserClick(icon, () => (menuOpen ? closeMenu() : openMenu()));
+    menu.addEventListener("pointermove", onMenuPointer);
+    menu.addEventListener("pointerleave", () => {
+      pointer = null;
+      if (highlight?.byPointer) setHighlight(-1);
+    });
     ui = { host, root, layer, icon, menu };
     return ui;
   }
@@ -471,7 +485,54 @@
   let info = null;
   let entries = [];
   let menuOpen = false;
-  let activeIndex = -1;
+  /** The entry Enter fills, or null: `{ index, byPointer, spot }`. See setHighlight(). */
+  let highlight = null;
+  /** Where the pointer last was over the menu: `{ spot, x, y }`, on the screen. */
+  let pointer = null;
+
+  /** Where the menu is, or null while it can't be seen. The page can move or hide our element. */
+  function menuSpot() {
+    const r = ui.menu.getBoundingClientRect();
+    return menuOpen && r.width && r.height ? [r.left, r.top, r.width, r.height].join() : null;
+  }
+
+  /**
+   * Highlights an entry. Only the user's own arrow key or pointer may lead here: it is their
+   * choice of what Enter fills. It holds while the menu stays open in the same place.
+   */
+  function setHighlight(index, byPointer = false) {
+    const spot = index < 0 ? null : menuSpot();
+    highlight = spot && { index, byPointer, spot };
+    ui.menu.querySelectorAll(".item").forEach((b, i) => b.classList.toggle("active", i === highlight?.index));
+  }
+
+  /** The highlighted entry's index or -1; forgets a highlight whose menu has moved. */
+  function highlighted() {
+    if (highlight && highlight.spot !== menuSpot()) setHighlight(-1);
+    return highlight?.index ?? -1;
+  }
+
+  function moveHighlight(step) {
+    const selectable = entries.map((x, i) => (x.type === "info" ? -1 : i)).filter((i) => i >= 0);
+    if (!selectable.length) return;
+    const pos = selectable.indexOf(highlighted());
+    const next = pos < 0 ? (step > 0 ? 0 : selectable.length - 1) : (pos + step + selectable.length) % selectable.length;
+    setHighlight(selectable[next]);
+  }
+
+  /**
+   * Browsers also send (trusted) pointer events when something appears or moves under a resting
+   * pointer. The user moved it only if its place on the screen changed while the menu's did not.
+   */
+  function onMenuPointer(e) {
+    if (!e.isTrusted) return;
+    const last = pointer;
+    pointer = { spot: menuSpot(), x: e.screenX, y: e.screenY };
+    if (!last || last.spot !== pointer.spot || (last.x === pointer.x && last.y === pointer.y)) return;
+    const index = [...ui.menu.querySelectorAll(".item")].indexOf(e.target.closest(".item"));
+    if (entries[index] && entries[index].type !== "info") setHighlight(index, true);
+    else if (highlight?.byPointer) setHighlight(-1);
+  }
 
   function place() {
     if (!field || !ui) return;
@@ -495,6 +556,7 @@
       const below = r.bottom + 6 + h <= innerHeight || r.top - 6 - h < 0;
       ui.menu.style.top = `${below ? r.bottom + 6 : r.top - 6 - h}px`;
     } else ui.menu.style.display = "none";
+    highlighted();
   }
 
   let placeQueued = false;
@@ -526,9 +588,9 @@
     const head = el("div", "head", `<span class="logo">${LOGO}</span>`);
     head.append(document.createTextNode("Keyra"));
     menu.append(head);
-    entries.forEach((entry, i) => {
+    for (const entry of entries) {
       const passive = entry.type === "info";
-      const b = el("button", `item${passive ? " passive" : ""}${i === activeIndex ? " active" : ""}`);
+      const b = el("button", `item${passive ? " passive" : ""}`);
       b.type = "button";
       const ic = el("span", `tile ${entry.icon}`, ICONS[entry.icon]);
       const txt = el("span", "txt");
@@ -538,22 +600,22 @@
       t2.textContent = entry.t2 || "";
       txt.append(t1, t2);
       b.append(ic, txt);
-      if (!passive) b.addEventListener("click", () => choose(entry));
+      if (!passive) onUserClick(b, () => choose(entry));
       menu.append(b);
-    });
+    }
   }
 
   function openMenu() {
     if (!field || !entries.length) return;
     menuOpen = true;
-    activeIndex = entries.findIndex((e) => e.type !== "info");
+    highlight = pointer = null;
     renderMenu();
     place();
   }
 
   function closeMenu() {
     menuOpen = false;
-    activeIndex = -1;
+    highlight = pointer = null;
     if (ui) ui.menu.style.display = "none";
   }
 
@@ -565,6 +627,8 @@
   }
 
   async function attach(target, k) {
+    closeMenu();
+    entries = []; // another field's, until the answer is here
     field = target;
     kind = k;
     const res = await send({ type: "pageInfo" });
@@ -606,7 +670,7 @@
   }
 
   function onFocusIn(e) {
-    if (filling) return;
+    if (!e.isTrusted || filling) return;
     const target = e.composedPath()[0];
     if (ui && e.composedPath().includes(ui.host)) return;
     if (target === field) return;
@@ -622,29 +686,31 @@
   }
 
   function onKeyDown(e) {
+    if (!e.isTrusted) return;
+    userActed = true;
     const target = e.composedPath()[0];
     if (target === field && field) {
       if (e.key === "ArrowDown" && !menuOpen && entries.length) {
         e.preventDefault();
         openMenu();
+        moveHighlight(1);
         return;
       }
       if (menuOpen) {
-        const selectable = entries.map((x, i) => (x.type === "info" ? -1 : i)).filter((i) => i >= 0);
         if (e.key === "ArrowDown" || e.key === "ArrowUp") {
           e.preventDefault();
-          if (!selectable.length) return;
-          const pos = selectable.indexOf(activeIndex);
-          const next = e.key === "ArrowDown" ? (pos + 1) % selectable.length : (pos - 1 + selectable.length) % selectable.length;
-          activeIndex = selectable[next];
-          renderMenu();
+          moveHighlight(e.key === "ArrowDown" ? 1 : -1);
           return;
         }
-        if (e.key === "Enter" && activeIndex >= 0) {
-          e.preventDefault();
-          e.stopPropagation();
-          void choose(entries[activeIndex]);
-          return;
+        if (e.key === "Enter") {
+          const index = highlighted();
+          if (index >= 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            void choose(entries[index]);
+            return;
+          }
+          closeMenu(); // not for us: the form is sent as without Keyra
         }
         if (e.key === "Escape") {
           e.preventDefault();
@@ -659,6 +725,13 @@
 
   // -------------------------------------------------------------------------
   // Capturing sign-ins
+
+  /**
+   * The user pressed a key or button on this page. Scripts often send the form for them, with
+   * requestSubmit() (whose event is trusted) or button.click() (whose event is not). Without
+   * this, a page could have anything offered for saving by itself.
+   */
+  let userActed = false;
 
   function captureFrom(origin) {
     const form = origin instanceof HTMLFormElement ? origin : formOf(origin);
@@ -679,6 +752,7 @@
   }
 
   function onClick(e) {
+    if (!e.isTrusted && !userActed) return;
     const target = e.composedPath()[0];
     if (!(target instanceof Element) || (ui && e.composedPath().includes(ui.host))) return;
     const btn = target.closest('button, input[type="submit"], input[type="button"], input[type="image"], [role="button"], a');
@@ -691,6 +765,8 @@
   // Save / update bar (top frame)
 
   const shownPending = new Set();
+  /** Anything else means the login is gone: it expired, was answered, or a newer one replaced it. */
+  const DONE = { saved: "barSaved", updated: "barUpdated", exists: "barExists" };
 
   function showBar(p) {
     if (!isTop || shownPending.has(p.at)) return;
@@ -736,8 +812,9 @@
     const close = () => bar.remove();
     const act = async (action) => {
       for (const b of [never, later, save, open]) b.disabled = true;
-      const res = await send({ type: "pendingAction", action });
-      if (action !== "save") return close();
+      const res = await send({ type: "pendingAction", action, at: p.at });
+      const gone = res.ok && res.result.done === "gone";
+      if (action === "dismiss" || (action === "never" && !gone)) return close();
       if (!res.ok) {
         for (const b of [never, later, save, open]) b.disabled = false;
         note.textContent = res.error === "locked" ? t("barLocked") : errorText(res.error);
@@ -745,16 +822,17 @@
         open.style.display = res.error === "locked" ? "" : "none";
         return;
       }
-      const done = el("div", "done", `<span class="ok">${ICONS.check}</span>`);
-      done.append(document.createTextNode(t(res.result.done === "updated" ? "barUpdated" : res.result.done === "exists" ? "barExists" : "barSaved")));
+      const text = DONE[res.result.done];
+      const done = el("div", text ? "done" : "done none", `<span class="ok">${text ? ICONS.check : ICONS.info}</span>`);
+      done.append(document.createTextNode(t(text ?? "barGone")));
       bar.replaceChildren(done);
-      setTimeout(close, 1800);
+      setTimeout(close, text ? 1800 : 4000);
     };
-    x.addEventListener("click", () => act("dismiss"));
-    later.addEventListener("click", () => act("dismiss"));
-    never.addEventListener("click", () => act("never"));
-    save.addEventListener("click", () => act("save"));
-    open.addEventListener("click", () => send({ type: "show" }));
+    onUserClick(x, () => act("dismiss"));
+    onUserClick(later, () => act("dismiss"));
+    onUserClick(never, () => act("never"));
+    onUserClick(save, () => act("save"));
+    onUserClick(open, () => send({ type: "show" }));
   }
 
   // -------------------------------------------------------------------------
@@ -796,13 +874,14 @@
   document.addEventListener("focusout", onFocusOut, true);
   document.addEventListener("keydown", onKeyDown, true);
   document.addEventListener("click", onClick, true);
-  document.addEventListener("submit", (e) => captureFrom(e.target), true);
+  document.addEventListener("submit", (e) => e.isTrusted && userActed && captureFrom(e.target), true);
+  document.addEventListener("pointerdown", (e) => e.isTrusted && (userActed = true), true);
   window.addEventListener("scroll", queuePlace, { capture: true, passive: true });
   window.addEventListener("resize", queuePlace, { passive: true });
 
   // A field may already be focused (autofocus) before this script ran.
   const initial = deepActive();
-  if (initial instanceof HTMLInputElement) onFocusIn({ composedPath: () => [initial] });
+  if (initial instanceof HTMLInputElement) onFocusIn({ isTrusted: true, composedPath: () => [initial] });
 
   if (isTop) {
     send({ type: "getPending" }).then((res) => res.ok && res.result && showBar(res.result));

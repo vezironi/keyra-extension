@@ -33,7 +33,8 @@ Sign in with a Keyra account to sync your vault end-to-end encrypted, or connect
 Click into a login field and pick an account. Keyra fills the username, the password and the 2FA code.
 
 - Works on two-step sign-in pages
-- Navigate with <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>Enter</kbd>
+- Click an account, or highlight it with <kbd>↑</kbd> <kbd>↓</kbd> or the mouse and press <kbd>Enter</kbd>
+- With nothing highlighted, <kbd>Enter</kbd> belongs to the page
 - Only suggests logins for the site you're on
 
 </td>
@@ -103,7 +104,7 @@ Browsers already paired with the app keep working as they did. Account mode need
 |---|---|
 | 🔐 **Encrypted before it leaves** | With an account, your vault is encrypted and decrypted in your browser. The server never gets your master password, and the vault key only in wrapped form that it can't open. |
 | 🤝 **Paired with your approval** | To use the app, you confirm a matching code in it before the extension gets access. |
-| 🫥 **Hidden from web pages** | The in-page UI lives in a closed shadow DOM that sites can't read. A page only gets the login you choose to fill there. |
+| 🫥 **Hidden from web pages** | The in-page UI lives in a closed shadow DOM that sites can't read. A page only gets the login you choose to fill there: clicks and key presses made up by the page's scripts are ignored. |
 | 🔒 **Locked means locked** | While the vault is locked, the extension can't read what's in it. |
 
 ### What stays on this device
@@ -252,6 +253,7 @@ keyra-extension/
 │   │   ├── totp.js        # verification codes
 │   │   ├── generator.js   # password / PIN generator and strength estimate
 │   │   ├── domain.js      # site matching (base domains, multi-part TLDs)
+│   │   ├── recent.js      # notices a sign-in reported twice, for 10 seconds
 │   │   └── settings.js    # user settings with defaults
 │   ├── popup/             # This site · Vault · Generator tabs, account screens, settings
 │   └── vendor/            # unmodified crypto libraries with their licenses

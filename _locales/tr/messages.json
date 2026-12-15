@@ -165,7 +165,7 @@
     "message": "Keyra'ya ulaşılamıyor"
   },
   "menuOfflineSub": {
-    "message": "Keyra açık ve tarayıcı eklentisine izin verilmiş olmalı"
+    "message": "Ayrıntılar için eklenti simgesine tıkla"
   },
   "menuUnpaired": {
     "message": "Keyra henüz ayarlanmadı"
@@ -202,6 +202,9 @@
   },
   "barUpdated": {
     "message": "Parola güncellendi"
+  },
+  "barGone": {
+    "message": "Bu giriş bilgisi artık mevcut değil. Hiçbir şey kaydedilmedi."
   },
   "barExists": {
     "message": "Bu giriş zaten kayıtlı"
