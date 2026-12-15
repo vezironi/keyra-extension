@@ -67,6 +67,11 @@ const KDF = { m: 65536, t: 3, p: 1 };
 const PASSWORD = "correct horse battery staple";
 const PAGE = { url: "https://shop.example.com/login" };
 
+const realNow = Date.now;
+/** The browser's time while set, in ms. */
+let clock = null;
+Date.now = () => clock ?? realNow();
+
 const realFetch = globalThis.fetch;
 let online = true;
 // Everything the code under test sends goes through here: nothing but the local server.
@@ -118,6 +123,7 @@ let loads = 0;
 /** The extension: its real session code over an empty browser profile. */
 async function browser() {
   online = true;
+  clock = null;
   globalThis.indexedDB = new IDBFactory();
   const env = installChrome();
   const s = await import(`../src/lib/account/session.js?e2e${++loads}`);
@@ -138,9 +144,9 @@ async function otherDevice(email) {
     accessToken: () => tokens.accessToken,
     sync: () => syncOnce(store, client, key),
     items: async () => (await loadItems(store, key)).items,
-    /** A vault request; an edit stays here until the next sync. */
-    async call(type, params) {
-      const { result, put } = await handleRequest({ type, ...params }, (await loadItems(store, key)).items);
+    /** A vault request, made at `now`; an edit stays here until the next sync. */
+    async call(type, params, now) {
+      const { result, put } = await handleRequest({ type, ...params }, (await loadItems(store, key)).items, now);
       if (put) await queueItem(store, key, put);
       return result;
     },
@@ -187,19 +193,20 @@ test("e2e: a password changed on both sides keeps both", { skip }, async () => {
   await other.sync();
 
   // The other device's change is on the server first; the browser's is later and wins.
-  await other.call("update", { id, password: "other-1" });
+  const start = Date.now();
+  await other.call("update", { id, password: "other-1" }, start + 1000);
   await other.sync();
-  await new Promise((r) => setTimeout(r, 5));
+  clock = start + 2000;
   await b.s.accountCall("update", { id, password: "browser-1" });
   await b.s.syncNow();
   await other.sync();
   assert.equal((await other.call("login", { id })).password, "browser-1");
 
   // The other way round: the browser is first on the server, but the other's change is later.
+  clock = start + 3000;
   await b.s.accountCall("update", { id, password: "browser-2" });
   await b.s.syncNow();
-  await new Promise((r) => setTimeout(r, 5));
-  await other.call("update", { id, password: "other-2" });
+  await other.call("update", { id, password: "other-2" }, start + 4000);
   await other.sync();
   await b.s.syncNow();
   assert.equal((await b.s.accountCall("login", { id })).password, "other-2");
