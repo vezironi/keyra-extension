@@ -2,8 +2,8 @@ import { generate, passwordStrength } from "../lib/generator.js";
 import { errorText } from "../lib/keyra.js";
 import { AUTO_LOCK_MINUTES, getSettings, setSettings } from "../lib/settings.js";
 import { siteHost } from "../lib/domain.js";
-import { askSignOut, renderChoose, renderFooter, renderSignIn, renderTwoFactor, renderUnlock, screenOf, updateSignOut } from "./account.js";
-import { $, ICON, bg, copy, emptyCard, errText, errorCard, h, iconBtn, screen, siteTile, spinner, t, toast, typeTile } from "./dom.js";
+import { askSignOut, renderChoose, renderFooter, renderSignIn, renderTwoFactor, renderUnlock, renderVaultChanged, screenOf, updateSignOut } from "./account.js";
+import { $, ICON, bg, copy, emptyCard, errText, errorCard, follower, h, iconBtn, screen, siteTile, spinner, t, throttled, toast, typeTile } from "./dom.js";
 
 // ---------------------------------------------------------------------------
 // State
@@ -13,10 +13,14 @@ import { $, ICON, bg, copy, emptyCard, errText, errorCard, h, iconBtn, screen, s
 // screen is due, so nothing the user is doing gets lost.
 
 const POLL_MS = 1500;
+const ACTIVITY_MS = 30_000;
 
 let tab = null;
 /** The background's last answer to "state". */
-let data = null;
+let data = { mode: null, state: "unpaired" };
+/** Failed questions in a row. One can be a worker that was just stopped; more are shown. */
+let failures = 0;
+let reached = false;
 let current = localStorage.getItem("tab") || "site";
 /** The open sign-in form: { email, server, error }. */
 let signIn = null;
@@ -39,19 +43,22 @@ let answered = 0;
 
 async function load() {
   const n = ++asked;
-  let next;
-  try {
-    next = await bg("state");
-  } catch (e) {
-    next = data ?? { mode: null, state: "error", error: e.message };
-  }
+  const next = await bg("state").catch(() => null);
   if (n < answered) return; // a later question was answered first
   answered = n;
+  failures = next ? 0 : failures + 1;
+  if (!next) return;
   data = next;
+  if (reached) return;
+  reached = true;
+  if (data.account && data.state === "unlocked") void syncNow({ auto: true });
 }
 
+const unreachable = () => !reached || failures > 1;
+const screenDue = () => screenOf(data, { current, signIn, unreachable: unreachable() });
+
 /** Identifies the screen that is due. Another account or mode is another screen. */
-const screenKey = () => [screenOf(data, { current, signIn }), data.mode, data.account?.email, data.pairing?.pairedAt, data.pairingCode].join("|");
+const screenKey = () => [screenDue(), data.mode, data.account?.email, data.pairing?.pairedAt, data.pairingCode].join("|");
 
 function update() {
   renderHeader();
@@ -136,25 +143,25 @@ function renderHeader() {
   const { mode, state, pairing } = data;
   const status = $("status");
   const text = { unlocked: t("stateUnlocked"), locked: t("stateLocked"), offline: t("stateOffline"), unpaired: mode === "app" && t("stateUnpaired") }[state];
-  status.hidden = !text;
+  status.hidden = !text || unreachable();
   status.className = `status ${state}`;
   status.textContent = text || "";
-  $("btn-open").hidden = mode !== "app" || state === "unpaired";
+  $("btn-open").hidden = unreachable() || mode !== "app" || state === "unpaired";
   const badge = $("test-badge");
-  badge.hidden = mode !== "app" || !pairing?.test;
+  badge.hidden = unreachable() || mode !== "app" || !pairing?.test;
   badge.textContent = t("testBadge");
 }
 
 // ---------------------------------------------------------------------------
 // Rendering
 
-const onForm = (key) => /^(signIn|code)\|/.test(key);
+const onForm = (key) => /^(signIn|vaultChanged|code)\|/.test(key);
 
 function renderTabs() {
   const tabs = $("tabs");
   const form = onForm(shown);
   $("btn-settings").hidden = form;
-  tabs.hidden = form || current === "settings";
+  tabs.hidden = form || shown.startsWith("settings|");
   tabs.replaceChildren(
     ...[
       ["site", t("tabSite")],
@@ -167,7 +174,7 @@ function renderTabs() {
 }
 
 function renderFooterFor(key) {
-  updateFooter(data, !onForm(key) && !key.startsWith("choose|"));
+  updateFooter(data, !unreachable() && !onForm(key) && !key.startsWith("choose|"));
 }
 
 function go(view) {
@@ -185,7 +192,7 @@ function render() {
   renderFooterFor(shown);
   const view = $("view");
   view.scrollTop = 0;
-  SCREENS[screenOf(data, { current, signIn })](view);
+  SCREENS[screenDue()](view);
 }
 
 /** For after an await: whether the view still belongs to who asks. */
@@ -208,10 +215,19 @@ const SCREENS = {
       },
       send: (params) =>
         submit("signIn", params, (error) => {
+          if (error === "vault_changed") signIn = { error };
           if (error) return;
           signIn = null;
           if (!data.account2fa) current = "site";
         }),
+    }),
+  vaultChanged: (view) =>
+    renderVaultChanged(view, {
+      onSignOut: openSignOut,
+      onBack() {
+        signIn = null;
+        update();
+      },
     }),
   code(view) {
     waiting = data.account2fa;
@@ -236,7 +252,7 @@ const SCREENS = {
   pairing: (view) =>
     view.replaceChildren(
       screen(
-        { title: t("pairWaitTitle"), body: t("pairWaitBody") },
+        { title: t("pairWaitTitle"), body: t("pairWaitBody"), back: () => act("cancelPair") },
         h("div", { class: "card pad" }, h("div", { class: "code" }, data.pairingCode), h("div", { class: "waiting muted" }, h("span", { class: "spin" }), t("pairWaiting"))),
       ),
     ),
@@ -259,7 +275,13 @@ const SCREENS = {
         ),
       ),
     ),
-  error: (view) => view.replaceChildren(h("div", { class: "card pad" }, h("p", { class: "error" }, errorText(data.error)))),
+  unreachable: (view) =>
+    view.replaceChildren(
+      screen(
+        { title: t("unreachableTitle"), body: t("unreachableBody") },
+        h("div", { class: "card pad" }, h("button", { class: "btn", type: "button", html: ICON.refresh, onclick: refresh }, t("retry"))),
+      ),
+    ),
   site: renderSite,
   vault: renderVault,
   generator: renderGenerator,
@@ -280,6 +302,7 @@ function renderPair(view) {
       await request;
       toast(t("pairDone"));
     } catch (e) {
+      if (e.message === "cancelled") return refresh();
       if (!/^pair/.test(shown)) toast(errText(e));
       else {
         pairError = e.message;
@@ -299,25 +322,8 @@ function renderPair(view) {
   );
 }
 
-/**
- * Keeps what a list shows in step with the vault: `read(params)` is called again when a sync or
- * an edit may have changed it, and `draw(result)` only when it did.
- */
-function follow(read, result, draw) {
-  const isCurrent = drawing();
-  const vaultState = () => JSON.stringify([data.account?.sync, data.account?.lastSyncedAt, data.account?.pending]);
-  let seen = vaultState();
-  let last = JSON.stringify(result);
-  onData = async () => {
-    if (vaultState() === seen) return;
-    seen = vaultState();
-    const next = await read({ auto: true }).catch(() => null);
-    const text = JSON.stringify(next);
-    if (!next || text === last || !isCurrent()) return;
-    last = text;
-    draw(next);
-  };
-}
+/** Moves when a sync or an edit may have changed what a list shows. */
+const vaultVersion = () => JSON.stringify([data.account?.sync, data.account?.lastSyncedAt, data.account?.pending]);
 
 /**
  * Redraws a part of the view without taking the focus or the scroll position from the user. The
@@ -390,6 +396,7 @@ function loginRow(l, { fill = true } = {}) {
 
 async function renderSite(view) {
   const isCurrent = drawing();
+  const seen = vaultVersion();
   const host = siteHost(tab?.url || "");
   if (!host) {
     view.replaceChildren(emptyCard("login", t("notWebTitle"), t("notWebBody")));
@@ -411,7 +418,7 @@ async function renderSite(view) {
     view.replaceChildren(head, h("div", { class: "section-title" }, t("sectionLogins")), h("div", { class: "card list" }, list.map((l) => loginRow(l))));
   };
   draw(logins);
-  follow(read, logins, (list) => redraw(() => draw(list)));
+  onData = follower({ version: vaultVersion, seen, shown: logins, read: () => read({ auto: true }), draw: (list) => isCurrent() && redraw(() => draw(list)) });
 }
 
 // ----- Vault
@@ -428,6 +435,7 @@ const fold = (str) =>
 
 async function renderVault(view) {
   const isCurrent = drawing();
+  const seen = vaultVersion();
   view.replaceChildren(spinner());
   const read = (params) => bg("items", params);
   let items;
@@ -500,9 +508,16 @@ async function renderVault(view) {
   view.replaceChildren(h("label", { class: "field", html: ICON.search }, input), cats, list, empty);
   draw();
   input.focus();
-  follow(read, items, (next) => {
-    items = next;
-    redraw(draw);
+  onData = follower({
+    version: vaultVersion,
+    seen,
+    shown: items,
+    read: () => read({ auto: true }),
+    draw(next) {
+      if (!isCurrent()) return;
+      items = next;
+      redraw(draw);
+    },
   });
 }
 
@@ -866,9 +881,14 @@ async function init() {
   document.documentElement.lang = chrome.i18n.getUILanguage();
   updateFooter = renderFooter($("footer"), { sync: () => syncNow(), lock: () => act("lock"), relogin: openSignIn, signOut: openSignOut });
 
-  [[tab]] = await Promise.all([chrome.tabs.query({ active: true, currentWindow: true }), load()]);
-  update();
-  if (data.account && data.state === "unlocked") void syncNow({ auto: true });
+  [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  await refresh();
+
+  // What the background doesn't hear of otherwise, such as typing in the search, is activity too.
+  const reportActivity = throttled(ACTIVITY_MS, () => void bg("activity").catch(() => {}));
+  for (const type of ["input", "click"]) {
+    document.addEventListener(type, (e) => e.isTrusted && data.account && data.state === "unlocked" && reportActivity(), true);
+  }
 
   // One question at a time: the app may take seconds to answer that it is closed.
   for (;;) {

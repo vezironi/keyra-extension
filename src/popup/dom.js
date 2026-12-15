@@ -156,6 +156,44 @@ export function siteTile(url, name) {
   return box;
 }
 
+/** Calls `fn` at most once per `ms`. */
+export function throttled(ms, fn, now = Date.now) {
+  let last = -Infinity;
+  return () => {
+    if (now() - last < ms) return;
+    last = now();
+    fn();
+  };
+}
+
+/**
+ * Keeps a list in step with the vault. The function it gives is called with every new state: it
+ * reads again when `version()` moved on from `seen`, the version before `shown` was read, and
+ * draws only when the answer differs. A failed read is tried again the next time.
+ */
+export function follower({ version, seen, shown, read, draw }) {
+  let last = JSON.stringify(shown);
+  let reading = false;
+  return async () => {
+    const due = version();
+    if (reading || due === seen) return;
+    reading = true;
+    let next;
+    try {
+      next = await read();
+    } catch {
+      return;
+    } finally {
+      reading = false;
+    }
+    seen = due;
+    const text = JSON.stringify(next);
+    if (text === last) return;
+    last = text;
+    draw(next);
+  };
+}
+
 /** A full-view screen: the mark, a title, a line of text, then the controls. */
 export function screen({ title, body, back }, ...children) {
   return h(

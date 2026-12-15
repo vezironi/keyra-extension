@@ -522,7 +522,7 @@
     "message": "Keyra hesabınla giriş yap"
   },
   "chooseAccountBody": {
-    "message": "Uygulama olmadan da çalışır. Kasan şifreli olarak Keyra sunucusunda saklanır ve cihazların arasında eşitlenir."
+    "message": "Uygulama olmadan da çalışır. Kasan şifreli olarak Keyra sunucusunda saklanır ve cihazların arasında senkronize edilir."
   },
   "chooseApp": {
     "message": "Bilgisayardaki uygulamaya bağlan"
@@ -594,7 +594,7 @@
     "message": "Yeniden giriş gerekli"
   },
   "syncedAgo": {
-    "message": "Senkronize edildi $1"
+    "message": "$1 senkronize edildi"
   },
   "syncNever": {
     "message": "Henüz senkronize edilmedi"
@@ -652,5 +652,17 @@
   },
   "switchToApp": {
     "message": "Bunun yerine bilgisayardaki uygulamaya bağlanmak için önce çıkış yap."
+  },
+  "syncedNow": {
+    "message": "Şimdi senkronize edildi"
+  },
+  "vaultChangedTitle": {
+    "message": "Hesabının kasası değişmiş"
+  },
+  "unreachableTitle": {
+    "message": "Keyra yanıt vermiyor"
+  },
+  "unreachableBody": {
+    "message": "Pencere, eklentinin arka planına ulaşamadı. Kendiliğinden tekrar deniyor."
   }
 }

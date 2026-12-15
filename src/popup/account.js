@@ -12,25 +12,38 @@ import { ICON, firstLetter, h, iconBtn, screen, t } from "./dom.js";
 
 /**
  * The screen for the background's state. `ui.current` is the chosen tab or "settings",
- * `ui.signIn` is set while the sign-in form is open.
+ * `ui.signIn` is set while the sign-in form is open, `ui.unreachable` while the background
+ * doesn't answer: the state is then an old one or a guess.
  */
-export function screenOf({ mode, state, pairingCode, account2fa }, { current, signIn }) {
+export function screenOf({ mode, state, pairingCode, account, account2fa }, { current, signIn, unreachable }) {
   if (account2fa) return "code";
-  if (signIn) return "signIn";
-  if (current === "generator" || current === "settings" || state === "unlocked") return current;
+  if (signIn) return account && signIn.error === "vault_changed" ? "vaultChanged" : "signIn";
+  if (current === "generator") return current;
+  if (unreachable) return "unreachable";
+  if (current === "settings" || state === "unlocked") return current;
   if (state === "unpaired") return mode === "account" ? "signIn" : pairingCode ? "pairing" : "pair";
   if (state === "locked" && mode === "account") return "unlock";
-  return state; // "choose", "locked", "offline" or "error"
+  return state; // "choose", "locked" or "offline"
 }
 
-/** "2m ago", in the language of the texts: a browser in another language shows English ones. */
+/** The language of the texts: a browser in another language shows the English ones. */
+const textLanguage = () => (/^tr\b/.test(chrome.i18n.getUILanguage()) ? "tr" : "en");
+
+/** "2 minutes ago", or "" for less than a minute. */
 export function relativeTime(ms, now = Date.now()) {
-  const format = new Intl.RelativeTimeFormat(/^tr\b/.test(chrome.i18n.getUILanguage()) ? "tr" : "en", { numeric: "auto", style: "narrow" });
+  const format = new Intl.RelativeTimeFormat(textLanguage(), { numeric: "auto" });
   const sec = Math.max(0, Math.round((now - ms) / 1000));
-  if (sec < 60) return format.format(0, "second");
+  if (sec < 60) return "";
   if (sec < 3600) return format.format(-Math.floor(sec / 60), "minute");
   if (sec < 86_400) return format.format(-Math.floor(sec / 3600), "hour");
   return format.format(-Math.floor(sec / 86_400), "day");
+}
+
+function syncedText(ms, now) {
+  if (!ms) return t("syncNever");
+  const when = relativeTime(ms, now);
+  const text = when ? t("syncedAgo", when) : t("syncedNow");
+  return text[0].toLocaleUpperCase(textLanguage()) + text.slice(1); // Turkish starts with the time
 }
 
 /** The footer's sync line and the kind of its dot, as in the app's Sidebar.tsx. */
@@ -40,7 +53,7 @@ export function syncStatus({ sync, syncError, lastSyncedAt, pending }, now = Dat
     offline: () => [t("stateOffline"), "off"],
     relogin: () => [t("syncRelogin"), "warn"],
     error: () => [t("syncError", errorText(syncError).replace(/\.$/, "")), "bad"],
-    idle: () => [lastSyncedAt ? t("syncedAgo", relativeTime(lastSyncedAt, now)) : t("syncNever"), "ok"],
+    idle: () => [syncedText(lastSyncedAt, now), "ok"],
   }[sync]();
   return { text: pending ? `${text} · ${t("unsyncedCount", pending)}` : text, dot };
 }
@@ -48,6 +61,13 @@ export function syncStatus({ sync, syncError, lastSyncedAt, pending }, now = Dat
 function appStatus(state) {
   if (state === "unlocked") return { text: t("appConnected"), dot: "ok" };
   return state === "locked" ? { text: t("stateLocked"), dot: "warn" } : { text: t("stateOffline"), dot: "off" };
+}
+
+/** What the account menu offers. A locked vault, or one without a session, can't be synced. */
+export function menuEntries(state, sync) {
+  const open = state === "unlocked";
+  const relogin = sync === "relogin";
+  return [relogin && "relogin", open && !relogin && "sync", open && "lock", "signOut"].filter(Boolean);
 }
 
 export function initials(email) {
@@ -95,8 +115,8 @@ const link = (text, onclick) => h("button", { class: "link", type: "button", onc
 
 /**
  * A screen with one form. `ready` tells whether it can be sent. `send` sends it and resolves to
- * the error code to show, or null; it starts in the same turn as the click. `focus` gives the
- * input to start in and to return to after an error.
+ * the error code to show, or null; it starts in the same turn as the click. `focus(error)` gives
+ * the input to start in, or to correct after an error.
  */
 function formScreen(view, head, { fields, label, busyLabel = label, note, ready, send, focus, describe = errorText, error = "" }) {
   let busy = false;
@@ -125,13 +145,14 @@ function formScreen(view, head, { fields, label, busyLabel = label, note, ready,
     setBusy(false);
     if (!code) return;
     message.textContent = describe(code);
-    focus().focus();
-    focus().select();
+    const input = focus(code);
+    input.focus();
+    input.select();
   };
   const box = screen(head, h("form", { class: "card pad", novalidate: true, oninput: check, onsubmit: submit }, fields, message, button, note));
   check();
   view.replaceChildren(box);
-  focus().focus();
+  focus(error).focus();
 }
 
 /** "offline" is about the server here, and an email that is already known can't be wrong. */
@@ -187,7 +208,13 @@ export function renderSignIn(view, { account, email, server, error, onBack, onSi
       label: t("signIn"),
       note: fixed ? link(t("signOut"), onSignOut) : h("p", { class: "muted center" }, t("signInNote")),
       ready: () => mail.value.trim() && password.input.value,
-      focus: () => (mail.value ? password.input : mail),
+      focus(code) {
+        if (code === "invalid_server") {
+          advanced.open = true;
+          return address;
+        }
+        return !mail.value || (code === "invalid_email" && !fixed) ? mail : password.input;
+      },
       describe: describeFor(fixed),
       error,
       async send() {
@@ -195,7 +222,6 @@ export function renderSignIn(view, { account, email, server, error, onBack, onSi
         try {
           url = parseServer(address.value.trim() || DEFAULT_SERVER);
         } catch (e) {
-          advanced.open = true;
           return e.code;
         }
         if (!(await allow(url))) return "no_permission";
@@ -205,6 +231,13 @@ export function renderSignIn(view, { account, email, server, error, onBack, onSi
       },
     },
   );
+}
+
+/** The server has another vault for this account: no password helps, only signing out does. */
+export function renderVaultChanged(view, { onBack, onSignOut }) {
+  const button = h("button", { class: "btn danger", type: "button", html: ICON.signOut, onclick: onSignOut }, t("signOut"));
+  view.replaceChildren(screen({ title: t("vaultChangedTitle"), body: errorText("vault_changed"), back: onBack }, h("div", { class: "card pad" }, button)));
+  button.focus();
 }
 
 /** The 6-digit code. `send` gets the digits and resolves to an error code or null. */
@@ -340,20 +373,26 @@ export function renderFooter(root, actions) {
   const notice = h("div", { class: "notice" }, h("span", {}, t("reloginNotice")), h("button", { class: "btn", type: "button", onclick: () => actions.relogin() }, t("reloginTitle")));
   root.replaceChildren(notice, menu, button, appRow);
 
+  const ENTRIES = {
+    relogin: ["relogin", "reloginTitle"],
+    sync: ["refresh", "syncNow"],
+    lock: ["lock", "lock"],
+    signOut: ["signOut", "signOut"],
+  };
+  /** Brings the entries in line with the state; the focus stays on its entry or goes to the first. */
+  const fillMenu = () => {
+    const due = menuEntries(data.state, data.account.sync);
+    if (due.join() === [...menu.children].map((el) => el.dataset.entry).join()) return;
+    const focused = menu.contains(document.activeElement) && document.activeElement.dataset.entry;
+    const item = (entry) => {
+      const [icon, text] = ENTRIES[entry];
+      return h("button", { class: "item", type: "button", role: "menuitem", tabindex: "-1", "data-entry": entry, html: ICON[icon], onclick: () => (closeMenu(true), actions[entry]()) }, t(text));
+    };
+    menu.replaceChildren(...due.map(item));
+    if (focused) (menu.querySelector(`[data-entry="${focused}"]`) ?? menu.firstChild).focus();
+  };
   const openMenu = () => {
-    const { state } = data;
-    const relogin = data.account.sync === "relogin";
-    const item = (icon, label, act) =>
-      h("button", { class: "item", type: "button", role: "menuitem", tabindex: "-1", html: ICON[icon], onclick: () => (closeMenu(true), act()) }, label);
-    menu.replaceChildren(
-      ...[
-        relogin && item("relogin", t("reloginTitle"), actions.relogin),
-        // Without a session there is nothing to sync with, and a locked vault can't be synced.
-        state === "unlocked" && !relogin && item("refresh", t("syncNow"), actions.sync),
-        state === "unlocked" && item("lock", t("lock"), actions.lock),
-        item("signOut", t("signOut"), actions.signOut),
-      ].filter(Boolean),
-    );
+    fillMenu();
     menu.hidden = false;
     button.setAttribute("aria-expanded", "true");
     menu.firstChild.focus();
@@ -368,7 +407,7 @@ export function renderFooter(root, actions) {
       button.setAttribute("aria-expanded", "false");
       if (refocus) button.focus();
     };
-    menu.dataset.state = state;
+    menu.dataset.state = data.state;
   };
   button.onclick = () => (menu.hidden ? openMenu() : closeMenu());
   menu.addEventListener("keydown", (e) => {
@@ -390,6 +429,7 @@ export function renderFooter(root, actions) {
     appRow.hidden = !inApp;
     notice.hidden = !inAccount || data.account.sync !== "relogin";
     if (!menu.hidden && (!inAccount || menu.dataset.state !== data.state)) closeMenu();
+    if (!menu.hidden) fillMenu();
     if (!inAccount && !inApp) return;
     const row = inAccount ? account : app;
     const status = inAccount ? syncStatus(data.account) : appStatus(data.state);

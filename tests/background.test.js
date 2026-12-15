@@ -15,7 +15,7 @@ let app = null;
 globalThis.fetch = async (url, init) => {
   if (!url.startsWith("http://127.0.0.1:47390/")) return api.fetch(url, init);
   if (!app) throw new TypeError("connection refused");
-  return new Response(JSON.stringify(app(JSON.parse(init.body))));
+  return new Response(JSON.stringify(await app(JSON.parse(init.body), init.signal)));
 };
 // What an earlier worker left behind, long past its time.
 session.data = { vaultKey: vectors.vaultKey, lastActivity: 1, signIn2fa: { challenge: "c", expiresAt: 1 } };
@@ -89,7 +89,7 @@ test("a paired browser keeps using the app", async () => {
 
 test("pages cannot reach account messages or account data", async () => {
   await signIn();
-  for (const type of ["state", "signIn", "signIn2fa", "cancel2fa", "unlock", "lock", "signOut", "sync", "setMode", "items", "login", "selfTest"]) {
+  for (const type of ["state", "signIn", "signIn2fa", "cancel2fa", "unlock", "lock", "signOut", "sync", "setMode", "pair", "cancelPair", "activity", "items", "login", "selfTest"]) {
     assert.deepEqual(await send({ type, id: item.id, force: true, mode: null }, page), { ok: false, error: "bad_request" }, type);
   }
   assert.ok(local.data.account && session.data.vaultKey);
@@ -137,7 +137,7 @@ test("user actions restart the auto-lock, polling and pages do not", async () =>
   const start = last();
   skew = MINUTE;
   await popup("state");
-  await popup("sync");
+  await popup("sync", { auto: true });
   await popup("items", { auto: true });
   await send({ type: "pageInfo" }, page);
   await send({ type: "capture", username: "x", password: "y" }, page);
@@ -155,6 +155,98 @@ test("user actions restart the auto-lock, polling and pages do not", async () =>
   chrome.commands.onCommand.emit("autofill", tab);
   await settled();
   assert.ok(last() >= start + 4 * MINUTE);
+  skew = 5 * MINUTE;
+  await popup("sync");
+  assert.ok(last() >= start + 5 * MINUTE);
+  skew = 6 * MINUTE;
+  await popup("activity");
+  assert.ok(last() >= start + 6 * MINUTE);
+  skew = 30 * MINUTE;
+  await popup("activity"); // too late: it must not bring an expired session back
+  assert.equal(session.data.vaultKey, undefined);
+});
+
+/** The app asking the user: the test answers each request, also after the extension gave it up. */
+function pairingApp({ heedAbort = false } = {}) {
+  const requests = [];
+  app = (body, signal) => {
+    if (body.type !== "pair") return { ok: true, result: { unlocked: true, version: "1" } };
+    return new Promise((resolve, reject) => {
+      requests.push({ code: body.code, signal, approve: (client) => resolve({ ok: true, result: { client, token: `t-${client}` } }) });
+      if (heedAbort) signal.addEventListener("abort", () => reject(new DOMException("", "AbortError")));
+    });
+  };
+  return requests;
+}
+
+test("pairing: the code is in the state until the app answers", async () => {
+  const requests = pairingApp();
+  const done = popup("pair");
+  await settled();
+  assert.equal((await popup("state")).pairingCode, requests[0].code);
+  requests[0].approve("a");
+  await done;
+  const r = await popup("state");
+  assert.deepEqual([r.mode, r.pairingCode, local.data.pairing.client], ["app", null, "a"]);
+});
+
+test("pairing can be cancelled: the request ends, the code is gone, nothing is stored", async () => {
+  const requests = pairingApp({ heedAbort: true });
+  await popup("setMode", { mode: "app" });
+  const failed = assert.rejects(popup("pair"), { code: "cancelled" });
+  await settled();
+  await popup("cancelPair");
+  assert.equal(requests[0].signal.aborted, true);
+  await failed;
+  const r = await popup("state");
+  assert.deepEqual([r.mode, r.state, r.pairingCode, r.pairing], ["app", "unpaired", null, null]);
+  await popup("cancelPair"); // nothing running
+});
+
+test("a cancelled pairing approved later is ignored, also by an account or a newer pairing", async () => {
+  const requests = pairingApp();
+  const first = assert.rejects(popup("pair"), { code: "cancelled" });
+  await settled();
+  await popup("cancelPair");
+  await signIn();
+  requests[0].approve("late");
+  await first;
+  assert.deepEqual([local.data.mode, local.data.pairing], ["account", undefined]);
+
+  await popup("signOut", { force: true });
+  const second = assert.rejects(popup("pair"), { code: "cancelled" });
+  await settled();
+  const third = popup("pair"); // replaces the second
+  await settled();
+  requests[1].approve("late");
+  await second;
+  const r = await popup("state");
+  assert.deepEqual([r.pairingCode, r.pairing], [requests[2].code, null]);
+  requests[2].approve("new");
+  await third;
+  assert.equal(local.data.pairing.client, "new");
+});
+
+test("a pairing cancelled while it is being stored is removed again", async () => {
+  const requests = pairingApp();
+  const failed = assert.rejects(popup("pair"), { code: "cancelled" });
+  await settled();
+  let cancelled;
+  local.before = async (op, values) => {
+    if (op !== "set" || !values.pairing) return;
+    local.before = null;
+    cancelled = popup("cancelPair");
+    await settled();
+  };
+  requests[0].approve("a");
+  await failed;
+  await cancelled;
+  assert.equal(local.data.pairing, undefined);
+});
+
+test("a code whose request died with an earlier worker is not shown", async () => {
+  session.data.pairingCode = "1234-5678";
+  assert.equal((await popup("state")).pairingCode, null);
 });
 
 test("a shorter auto-lock applies at once, the alarm locks too", async () => {

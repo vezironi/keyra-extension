@@ -24,7 +24,7 @@ const ERRORS = [
   "locked", "signed_out", "sync_failed", "unsupported", "unknown",
 ].map((code) => `err_${code}`);
 const STATES = ["stateUnlocked", "stateLocked", "stateOffline", "stateUnpaired"];
-const SYNC = ["syncSyncing", "stateOffline", "syncError", "syncRelogin", "syncedAgo", "syncNever", "unsyncedCount"];
+const SYNC = ["syncSyncing", "stateOffline", "syncError", "syncRelogin", "syncedAgo", "syncedNow", "syncNever", "unsyncedCount"];
 const STRENGTH = [0, 1, 2, 3, 4].map((n) => `strength${n}`);
 const SELF_TEST = ["testPaired", "testReachable", "testAccount", "testSync", "testVault", "testSite", "testTotp", "testGenerator"];
 const DYNAMIC = [...ERRORS, ...STATES, ...SYNC, ...STRENGTH, ...SELF_TEST];

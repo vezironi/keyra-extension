@@ -18,8 +18,9 @@ export function errorText(code) {
   return chrome.i18n.getMessage(`err_${key}`) || chrome.i18n.getMessage("err_unknown");
 }
 
-async function post(body, timeoutMs) {
+async function post(body, timeoutMs, signal) {
   const ctrl = new AbortController();
+  signal?.addEventListener("abort", () => ctrl.abort());
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   let res;
   try {
@@ -57,12 +58,13 @@ export async function call(type, params = {}, timeoutMs = 20000) {
 }
 
 /**
- * Asks the app to pair; resolves once the user approves it there. A `test` pairing is
- * approved without the prompt while Keyra's test account is open, and needs approval otherwise.
+ * Asks the app to pair; resolves to the pairing, not stored yet, once the user approves it
+ * there. A `test` pairing is approved without the prompt while Keyra's test account is open, and
+ * needs approval otherwise.
  */
-export async function pair(name, code, test = false) {
-  const { client, token } = await post({ type: "pair", name, code, test }, 130000);
-  await chrome.storage.local.set({ pairing: { client, token, name, test, pairedAt: Date.now() } });
+export async function requestPairing(name, code, test, signal) {
+  const { client, token } = await post({ type: "pair", name, code, test }, 130000, signal);
+  return { client, token, name, test, pairedAt: Date.now() };
 }
 
 export async function unpair() {

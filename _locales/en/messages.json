@@ -652,5 +652,17 @@
   },
   "switchToApp": {
     "message": "To connect to the app on this computer instead, sign out first."
+  },
+  "syncedNow": {
+    "message": "Synced just now"
+  },
+  "vaultChangedTitle": {
+    "message": "Your account's vault has changed"
+  },
+  "unreachableTitle": {
+    "message": "Keyra isn't responding"
+  },
+  "unreachableBody": {
+    "message": "The popup couldn't reach the extension's background. It keeps trying by itself."
   }
 }

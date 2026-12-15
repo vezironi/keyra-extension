@@ -6,7 +6,7 @@
 // trusted extension page and may fill any item the user picks.
 
 import * as account from "./lib/account/session.js";
-import { KeyraError, browserName, connectionState, errorText, getPairing, pair, unpair } from "./lib/keyra.js";
+import { KeyraError, browserName, connectionState, errorText, getPairing, requestPairing, unpair } from "./lib/keyra.js";
 import { call, getMode, setMode } from "./lib/source.js";
 import { getSettings, setSettings } from "./lib/settings.js";
 import { generate } from "./lib/generator.js";
@@ -424,11 +424,54 @@ async function testSync() {
 }
 
 // ---------------------------------------------------------------------------
+// Pairing with the desktop app.
+
+/**
+ * The pairing waiting for the app's answer: { code, abort, stored }. Kept in memory only: its
+ * request dies with the worker, and then there must be no code left either.
+ */
+let pairRun = null;
+
+async function startPairing(test) {
+  void cancelPairing();
+  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 100_000_000).padStart(8, "0").replace(/(\d{4})(\d{4})/, "$1-$2");
+  const run = { code, abort: new AbortController(), stored: false };
+  pairRun = run;
+  try {
+    const pairing = await requestPairing(test ? `${browserName()} · Test` : browserName(), code, test, run.abort.signal);
+    await account.withState(async () => {
+      if (pairRun !== run) return;
+      run.stored = true;
+      await chrome.storage.local.set({ pairing });
+    });
+  } catch (e) {
+    if (pairRun === run) {
+      pairRun = null;
+      throw e;
+    }
+  }
+  if (pairRun !== run) throw new KeyraError("cancelled");
+  pairRun = null;
+  vaultChanged();
+}
+
+/** The app may still approve it: the answer is ignored, or taken back if it is being stored. */
+async function cancelPairing() {
+  const run = pairRun;
+  if (!run) return;
+  pairRun = null;
+  run.abort.abort();
+  await account.withState(async () => {
+    if (run.stored) await unpair();
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Messages from the popup and content scripts.
 
 /** What the popup shows first. Holds no key, token or 2FA challenge. */
 async function popupState() {
-  const [mode, pairing, pairingCode, session] = await Promise.all([getMode(), getPairing(), sessionGet("pairingCode"), account.accountState()]);
+  const [mode, pairing, session] = await Promise.all([getMode(), getPairing(), account.accountState()]);
   let state = "choose";
   if (mode === "app") state = await connectionState();
   if (mode === "account") state = session.state === "signed_out" ? "unpaired" : session.state;
@@ -436,15 +479,15 @@ async function popupState() {
     mode,
     state,
     pairing: pairing && { name: pairing.name, pairedAt: pairing.pairedAt, test: !!pairing.test },
-    pairingCode: pairingCode || null,
+    pairingCode: pairRun?.code ?? null,
     account: session.account,
     account2fa: session.account2fa,
   };
 }
 
-// Everything the popup sends restarts the auto-lock, except what it sends on its own (these, and
-// anything marked `auto`) and what must lock without waiting for anything.
-const NO_TOUCH = new Set(["state", "sync", "lock", "signOut"]);
+// Everything the popup sends restarts the auto-lock, except what it sends on its own ("state" and
+// anything marked `auto`) and what must lock or cancel without waiting for anything.
+const NO_TOUCH = new Set(["state", "lock", "signOut", "cancelPair"]);
 
 async function fromPopup(msg) {
   if (!NO_TOUCH.has(msg.type) && msg.auto !== true) await account.touch();
@@ -471,21 +514,18 @@ async function fromPopup(msg) {
     case "sync":
       await account.syncNow({ auto: msg.auto === true });
       return {};
+    case "activity": // typing and clicking that needs nothing else from here
+      return {};
     case "setMode":
       await setMode(msg.mode);
       vaultChanged();
       return {};
-    case "pair": {
-      const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 100_000_000).padStart(8, "0").replace(/(\d{4})(\d{4})/, "$1-$2");
-      await sessionSet("pairingCode", code);
-      try {
-        await pair(msg.test ? `${browserName()} · Test` : browserName(), code, !!msg.test);
-      } finally {
-        await sessionRemove("pairingCode");
-      }
-      vaultChanged();
+    case "pair":
+      await startPairing(msg.test === true);
       return {};
-    }
+    case "cancelPair":
+      await cancelPairing();
+      return {};
     case "unpair":
       await unpair();
       vaultChanged();

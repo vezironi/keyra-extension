@@ -13,8 +13,8 @@ globalThis.chrome = {
   },
 };
 const { errorText } = await import("../src/lib/keyra.js");
-const { covers, initials, relativeTime, screenOf, syncStatus } = await import("../src/popup/account.js");
-const { firstLetter } = await import("../src/popup/dom.js");
+const { covers, initials, menuEntries, relativeTime, screenOf, syncStatus } = await import("../src/popup/account.js");
+const { firstLetter, follower, throttled } = await import("../src/popup/dom.js");
 
 beforeEach(() => {
   lang = "en";
@@ -33,7 +33,10 @@ const account = (over) => ({ sync: "idle", syncError: null, lastSyncedAt: NOW - 
 
 test("sync text and dot for each state", () => {
   const cases = [
-    [{}, "Synced 2m ago", "ok"],
+    [{}, "Synced 2 minutes ago", "ok"],
+    [{ lastSyncedAt: NOW - 20_000 }, "Synced just now", "ok"],
+    [{ lastSyncedAt: NOW + 5_000 }, "Synced just now", "ok"], // the clock moved back
+    [{ lastSyncedAt: NOW - 86_400_000 }, "Synced yesterday", "ok"],
     [{ lastSyncedAt: null }, "Not synced yet", "ok"],
     [{ sync: "syncing" }, "Syncing…", "busy"],
     [{ sync: "offline" }, "Offline", "off"],
@@ -41,20 +44,25 @@ test("sync text and dot for each state", () => {
     [{ sync: "error", syncError: "record_quota_exceeded" }, "Sync failed: Your account's storage is full", "bad"],
     [{ sync: "error", syncError: "who_knows" }, "Sync failed: Something went wrong", "bad"],
     [{ sync: "offline", pending: 3 }, "Offline · Unsynced changes: 3", "off"],
-    [{ pending: 1 }, "Synced 2m ago · Unsynced changes: 1", "ok"],
+    [{ pending: 1 }, "Synced 2 minutes ago · Unsynced changes: 1", "ok"],
   ];
   for (const [over, text, dot] of cases) assert.deepEqual(syncStatus(account(over), NOW), { text, dot });
 });
 
 test("relative time, in the language of the texts", () => {
-  assert.equal(relativeTime(NOW - 20_000, NOW), "now");
-  assert.equal(relativeTime(NOW + 5_000, NOW), "now"); // the clock moved back
-  assert.equal(relativeTime(NOW - 3 * 3_600_000, NOW), "3h ago");
-  assert.equal(relativeTime(NOW - 86_400_000, NOW), "yesterday");
+  assert.equal(relativeTime(NOW - 20_000, NOW), "");
+  assert.equal(relativeTime(NOW - 3 * 3_600_000, NOW), "3 hours ago");
   lang = "de"; // the texts fall back to English
-  assert.equal(relativeTime(NOW - 120_000, NOW), "2m ago");
+  assert.equal(relativeTime(NOW - 120_000, NOW), "2 minutes ago");
+});
+
+test("the sync text reads naturally in Turkish", () => {
   lang = "tr";
-  assert.match(relativeTime(NOW - 120_000, NOW), /^2 dk\.? önce$/);
+  const at = (ago) => syncStatus(account({ lastSyncedAt: NOW - ago }), NOW).text;
+  assert.equal(at(0), "Şimdi senkronize edildi");
+  assert.equal(at(120_000), "2 dakika önce senkronize edildi");
+  assert.equal(at(3_600_000), "1 saat önce senkronize edildi");
+  assert.equal(at(86_400_000), "dün senkronize edildi".replace(/^d/, "D"));
 });
 
 test("initials from an email", () => {
@@ -105,4 +113,58 @@ test("a waiting code comes first, then the sign-in form, then pages that need no
   assert.equal(screenOf(inAccount(), { current: "settings", signIn: {} }), "signIn");
   assert.equal(screenOf(inAccount({ state: "locked" }), { current: "generator", signIn: null }), "generator");
   assert.equal(screenOf(state(), { current: "settings", signIn: null }), "settings");
+});
+
+test("a changed vault has its own screen while the account is here", () => {
+  const signIn = { error: "vault_changed" };
+  assert.equal(screenOf(inAccount(), { current: "site", signIn }), "vaultChanged");
+  assert.equal(screenOf(state(), { current: "site", signIn }), "signIn");
+});
+
+test("without the background: a neutral screen, but no form or generated password is taken away", () => {
+  const ui = { current: "site", signIn: null, unreachable: true };
+  for (const data of [state(), inAccount(), state({ mode: "app", state: "unpaired" })]) {
+    for (const current of ["site", "vault", "settings"]) assert.equal(screenOf(data, { ...ui, current }), "unreachable");
+  }
+  assert.equal(screenOf(state(), { ...ui, current: "generator" }), "generator");
+  assert.equal(screenOf(state(), { ...ui, signIn: {} }), "signIn");
+  assert.equal(screenOf(inAccount({ account2fa: {} }), ui), "code");
+});
+
+test("the menu's entries for each state", () => {
+  assert.deepEqual(menuEntries("unlocked", "idle"), ["sync", "lock", "signOut"]);
+  assert.deepEqual(menuEntries("unlocked", "relogin"), ["relogin", "lock", "signOut"]);
+  assert.deepEqual(menuEntries("locked", "idle"), ["signOut"]);
+  assert.deepEqual(menuEntries("locked", "relogin"), ["relogin", "signOut"]);
+});
+
+test("activity is reported at most once per period", () => {
+  let now = 0;
+  let sent = 0;
+  const report = throttled(30_000, () => sent++, () => now);
+  for (now of [0, 10, 29_999]) report();
+  assert.equal(sent, 1);
+  now = 30_000;
+  report();
+  assert.equal(sent, 2);
+});
+
+test("a list is read again after a failure, and drawn only when it differs", async () => {
+  let version = 1;
+  let reads = 0;
+  let answer = () => Promise.reject(new Error("offline"));
+  const drawn = [];
+  const check = follower({ version: () => version, seen: 1, shown: ["a"], read: () => (reads++, answer()), draw: (list) => drawn.push(list) });
+  await check();
+  assert.equal(reads, 0);
+  version = 2;
+  await check();
+  assert.equal(reads, 1);
+  answer = async () => ["a", "b"];
+  await Promise.all([check(), check()]); // one at a time
+  assert.deepEqual([reads, drawn], [2, [["a", "b"]]]);
+  await check();
+  version = 3;
+  await check();
+  assert.deepEqual([reads, drawn.length], [3, 1]);
 });
