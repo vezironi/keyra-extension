@@ -36,3 +36,15 @@ export function sameSite(a, b) {
   const y = siteHost(b);
   return !!x && !!y && baseDomain(x) === baseDomain(y);
 }
+
+// Stored URLs may be bare domains ("example.com"), so add a scheme before parsing.
+const hostOf = (url) => siteHost(typeof url === "string" && !url.includes("://") ? `https://${url}` : url);
+
+/** 2: same host, 1: same site (registrable domain), 0: no match. */
+export function siteMatch(stored, page) {
+  const a = hostOf(stored);
+  const b = hostOf(page);
+  if (!a || !b) return 0;
+  if (a === b) return 2;
+  return baseDomain(a) === baseDomain(b) ? 1 : 0;
+}
