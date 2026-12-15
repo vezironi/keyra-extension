@@ -310,61 +310,75 @@
   // -------------------------------------------------------------------------
   // UI (closed shadow root)
 
+  // The app's mark (Logo.tsx) and the Lucide icons it uses (lucide.dev, ISC license).
   const LOGO =
-    '<svg viewBox="196 168 660 660" fill="none" aria-hidden="true"><path d="M388,253.5 A158,158 0 1 1 252.6,396.2" stroke="currentColor" stroke-width="64" stroke-linecap="round"/><path d="M304.8,265.2 L384.2,183.4 L403.7,322 Z" fill="currentColor" stroke="currentColor" stroke-width="18" stroke-linejoin="round"/><path d="M521.7,521.7 L790,790 M661.2,661.2 L734.8,587.7 M747.1,747.1 L800.8,693.3" stroke="currentColor" stroke-width="64" stroke-linecap="round"/></svg>';
+    '<svg viewBox="5 5.75 90 90" fill="none" aria-hidden="true"><path d="M32,46 V31 A18,18 0 0 1 68,31 V46" stroke="currentColor" stroke-width="11"/><path fill="currentColor" fill-rule="evenodd" d="M36,40 H64 A20,20 0 0 1 84,60 V74 A20,20 0 0 1 64,94 H36 A20,20 0 0 1 16,74 V60 A20,20 0 0 1 36,40 Z M35,66 a5.5,9 0 1 0 11,0 a5.5,9 0 1 0 -11,0 Z M54,66 a5.5,9 0 1 0 11,0 a5.5,9 0 1 0 -11,0 Z"/></svg>';
+  const icon = (paths) => `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
   const ICONS = {
-    user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
-    wand: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 4-11 11 5 5 11-11z"/><path d="M15 4l5 5"/><path d="M20 2v4M22 4h-4M5 3v2M6 4H4"/></svg>',
-    lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
-    info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
-    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>',
-    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+    login: icon('<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>'),
+    wand: icon('<path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/>'),
+    lock: icon('<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>'),
+    info: icon('<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>'),
+    check: icon('<path d="M20 6 9 17l-5-5"/>'),
+    close: icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
   };
 
+  // Colors and sizes of keyra-app/src/index.css, as in popup.css; the page can't read that file.
   const CSS = `
     :host { all: initial; }
-    * { box-sizing: border-box; font-family: "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
-    .layer { --bg:#fff; --fg:#171717; --fg2:#525252; --fg3:#737373; --line:#e5e5e5; --hover:#f5f5f5; --primary:#171717; --primary-fg:#fafafa; --ok:#059669; --shadow:0 12px 32px rgba(0,0,0,.14),0 2px 6px rgba(0,0,0,.08); }
+    * { box-sizing: border-box; font-family: "Inter", system-ui, sans-serif; }
+    .layer { color-scheme:light; --surface:#ffffff; --subtle:#ececee; --hover:rgb(0 0 0 / .045); --selected:#d9d8dd; --line:#e2e2e4; --fg:#1d1d1f; --fg-2:#3c3c43; --muted:color-mix(in srgb, var(--fg-2) 80%, transparent); --brand:#2052cf; --primary:var(--brand); --primary-hover:#1a46b5; --ok:oklch(50.8% .118 165.612); --gray:#697281; --shadow:0 8px 24px rgb(0 0 0 / .14), 0 1px 3px rgb(0 0 0 / .08); color:var(--fg); line-height:1.4; -webkit-font-smoothing:antialiased; }
     @media (prefers-color-scheme: dark) {
-      .layer { --bg:#141414; --fg:#fafafa; --fg2:#d4d4d4; --fg3:#a3a3a3; --line:#262626; --hover:#1f1f1f; --primary:#fafafa; --primary-fg:#171717; --ok:#34d399; --shadow:0 12px 32px rgba(0,0,0,.5); }
+      .layer { color-scheme:dark; --surface:#18181a; --subtle:#2a2a2e; --hover:rgb(255 255 255 / .06); --selected:#323236; --line:#3a3a3e; --fg:#f5f5f7; --fg-2:#d1d1d6; --muted:#98989d; --brand:#3a6ff0; --primary:color-mix(in srgb, var(--brand) 98%, black); --primary-hover:color-mix(in srgb, var(--brand) 80%, var(--surface)); --ok:oklch(69.6% .17 162.48); --shadow:0 8px 24px rgb(0 0 0 / .5); }
     }
     svg { display:block; width:100%; height:100%; }
-    .icon { position:fixed; z-index:2147483647; width:22px; height:22px; padding:4px; border:0; border-radius:6px; background:var(--primary); color:var(--primary-fg); cursor:pointer; opacity:.9; display:none; }
-    .icon:hover { opacity:1; }
-    .menu { position:fixed; z-index:2147483647; display:none; flex-direction:column; padding:4px; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:10px; box-shadow:var(--shadow); max-height:280px; overflow-y:auto; }
-    .head { display:flex; align-items:center; gap:6px; padding:6px 8px 4px; font-size:11px; font-weight:700; color:var(--fg3); letter-spacing:.02em; }
-    .head .logo { width:13px; height:13px; color:var(--fg2); }
-    .item { display:flex; align-items:center; gap:10px; width:100%; padding:7px 8px; border:0; border-radius:7px; background:none; color:inherit; text-align:left; cursor:pointer; }
+    button { cursor:pointer; }
+    :focus-visible { outline:2px solid var(--brand); outline-offset:2px; }
+    .icon { position:fixed; z-index:2147483647; width:22px; height:22px; padding:4px; border:0; border-radius:6px; background:var(--primary); color:#fff; display:none; }
+    .icon:hover { background:var(--primary-hover); }
+    .logo { flex:none; width:18px; height:18px; padding:3.5px; border-radius:5px; background:var(--primary); color:#fff; }
+    .menu { position:fixed; z-index:2147483647; display:none; flex-direction:column; gap:2px; padding:4px; background:var(--surface); border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); max-height:280px; overflow-y:auto; }
+    .head { display:flex; align-items:center; gap:7px; padding:5px 8px 4px; font-size:12.5px; font-weight:600; color:var(--muted); }
+    .item { display:flex; align-items:center; gap:10px; width:100%; padding:7px 8px; border:0; border-radius:8px; background:none; color:inherit; text-align:left; }
     .item.passive { cursor:default; }
-    .item.active, .item:not(.passive):hover { background:var(--hover); }
-    .item .ic { flex:none; width:26px; height:26px; padding:5px; border-radius:7px; background:var(--hover); color:var(--fg2); }
-    .item.active .ic, .item:not(.passive):hover .ic { background:var(--line); }
+    .item:not(.passive):hover { background:var(--hover); }
+    .item.active { background:var(--selected); }
+    .tile { flex:none; width:28px; height:28px; padding:6.5px; border-radius:7px; background:linear-gradient(180deg, color-mix(in oklab, var(--tile) 85%, white), var(--tile)); box-shadow:inset 0 0 0 .5px rgb(0 0 0 / .1); color:#fff; }
+    .tile.login { --tile:#2f6fe0; }
+    .tile.wand { --tile:#1f9aa6; }
+    .tile.lock, .tile.info { --tile:var(--gray); }
     .item .txt { min-width:0; display:flex; flex-direction:column; }
-    .item .t1 { font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .item .t2 { font-size:11.5px; font-weight:500; color:var(--fg3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .flash { position:fixed; z-index:2147483646; pointer-events:none; border-radius:6px; box-shadow:0 0 0 2px #10b981; opacity:1; transition:opacity .6s ease .3s; }
-    .toast { position:fixed; z-index:2147483647; right:16px; bottom:16px; display:flex; align-items:center; gap:8px; padding:9px 14px; border-radius:9px; background:var(--primary); color:var(--primary-fg); font-size:13px; font-weight:600; box-shadow:var(--shadow); opacity:0; transform:translateY(6px); transition:opacity .2s, transform .2s; pointer-events:none; }
+    .item .t1 { font-size:14px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .item .t2 { font-size:12.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .item.passive .txt > * { white-space:normal; }
+    .item.active .t2 { color:var(--fg-2); }
+    .flash { position:fixed; z-index:2147483646; pointer-events:none; border-radius:6px; box-shadow:0 0 0 2px var(--brand); opacity:1; transition:opacity .6s ease .3s; }
+    .toast { position:fixed; z-index:2147483647; right:16px; bottom:16px; display:flex; align-items:center; gap:8px; max-width:calc(100vw - 32px); padding:10px 14px 10px 10px; border-radius:8px; border:1px solid var(--line); background:var(--surface); font-size:13px; font-weight:500; box-shadow:var(--shadow); opacity:0; transform:translateY(6px); transition:opacity .2s, transform .2s; pointer-events:none; }
     .toast.on { opacity:1; transform:none; }
-    .toast .logo { width:14px; height:14px; }
-    .bar { position:fixed; z-index:2147483647; top:14px; right:14px; width:min(370px, calc(100vw - 28px)); background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); padding:14px; display:flex; flex-direction:column; gap:12px; animation:in .18s ease-out; }
+    .bar { position:fixed; z-index:2147483647; top:14px; right:14px; width:min(370px, calc(100vw - 28px)); background:var(--surface); border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); padding:14px; display:flex; flex-direction:column; gap:14px; animation:in .18s cubic-bezier(.2,.8,.2,1); }
     @keyframes in { from { opacity:0; transform:translateY(-6px); } }
-    .bar .top { display:flex; gap:11px; align-items:flex-start; }
-    .bar .mark { flex:none; width:32px; height:32px; padding:7px; border-radius:8px; background:var(--primary); color:var(--primary-fg); }
+    .bar .top { display:flex; gap:12px; align-items:flex-start; }
+    .bar .mark { flex:none; width:36px; height:36px; padding:8px; border-radius:9px; background:var(--primary); color:#fff; }
     .bar .txt { flex:1; min-width:0; }
-    .bar .t1 { font-size:13.5px; font-weight:700; }
-    .bar .t2 { font-size:12px; font-weight:500; color:var(--fg3); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .bar .note { font-size:12px; font-weight:500; color:var(--fg2); margin-top:6px; }
-    .bar .x { flex:none; width:24px; height:24px; padding:5px; border:0; border-radius:6px; background:none; color:var(--fg3); cursor:pointer; }
+    .bar .t1 { font-size:14px; font-weight:600; }
+    .bar .t2 { font-size:12.5px; color:var(--muted); margin-top:1px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .bar .note { font-size:12.5px; color:var(--fg-2); margin-top:6px; }
+    .bar .x { flex:none; width:24px; height:24px; margin:-2px -2px 0 0; padding:4px; border:0; border-radius:6px; background:none; color:var(--muted); }
     .bar .x:hover { background:var(--hover); color:var(--fg); }
-    .bar .btns { display:flex; gap:6px; justify-content:flex-end; }
-    .btn { height:30px; padding:0 12px; border-radius:7px; border:1px solid var(--line); background:var(--bg); color:var(--fg); font-size:12.5px; font-weight:600; cursor:pointer; }
-    .btn:hover { background:var(--hover); }
-    .btn.primary { background:var(--primary); border-color:var(--primary); color:var(--primary-fg); }
-    .btn.primary:hover { opacity:.88; }
-    .btn.ghost { border-color:transparent; color:var(--fg3); margin-right:auto; }
+    .bar .btns { display:flex; flex-wrap:wrap; gap:8px; }
+    .bar .main { display:flex; gap:8px; margin-left:auto; }
+    .btn { height:32px; padding:0 10px; border-radius:8px; border:1px solid var(--line); background:var(--surface); color:var(--fg); font-size:13.5px; font-weight:500; white-space:nowrap; }
+    .btn:hover { background:var(--subtle); }
+    .btn.primary { background:var(--primary); border-color:transparent; color:#fff; }
+    .btn.primary:hover { background:var(--primary-hover); }
+    .btn.ghost { border-color:transparent; color:var(--muted); margin-left:-10px; }
+    .btn.ghost:hover { color:var(--fg); }
     .btn:disabled { opacity:.5; cursor:default; }
-    .done { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:700; color:var(--ok); }
+    .done { display:flex; align-items:center; gap:8px; font-size:14px; font-weight:600; color:var(--ok); }
     .done .ok { width:18px; height:18px; }
+    @media (prefers-reduced-motion: reduce) {
+      * { animation:none !important; transition:none !important; }
+    }
   `;
 
   let ui = null;
@@ -495,7 +509,7 @@
     if (kind === "new-password") list.push({ type: "generate", icon: "wand", t1: t("menuGenerate"), t2: t("menuGenerateSub") });
     const state = info?.state;
     if (state === "unlocked") {
-      for (const l of info.logins) list.push({ type: "login", id: l.id, icon: "user", t1: l.name, t2: l.username || t("noUsername") });
+      for (const l of info.logins) list.push({ type: "login", id: l.id, icon: "login", t1: l.name, t2: l.username || t("noUsername") });
       if (!info.logins.length && kind !== "new-password") list.push({ type: "info", icon: "info", t1: t("menuNoLogins"), t2: t("menuNoLoginsSub") });
     } else if (state === "locked") list.push({ type: "show", icon: "lock", t1: t("menuLocked"), t2: t("menuLockedSub") });
     else if (state === "offline") list.push({ type: "info", icon: "info", t1: t("menuOffline"), t2: t("menuOfflineSub") });
@@ -513,7 +527,7 @@
       const passive = entry.type === "info";
       const b = el("button", `item${passive ? " passive" : ""}${i === activeIndex ? " active" : ""}`);
       b.type = "button";
-      const ic = el("span", "ic", ICONS[entry.icon]);
+      const ic = el("span", `tile ${entry.icon}`, ICONS[entry.icon]);
       const txt = el("span", "txt");
       const t1 = el("span", "t1");
       t1.textContent = entry.t1;
@@ -709,7 +723,10 @@
     open.style.display = p.locked ? "" : "none";
     const save = el("button", "btn primary");
     save.textContent = t(p.kind === "update" ? "barUpdate" : "barSave");
-    btns.append(never, later, open, save);
+    // The main buttons stay together when they don't fit next to "never".
+    const main = el("div", "main");
+    main.append(later, open, save);
+    btns.append(never, main);
     bar.append(top, btns);
     layer.append(bar);
 

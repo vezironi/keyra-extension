@@ -305,7 +305,7 @@ async function updateBadge(tabId, url) {
     }
   }
   chrome.action.setBadgeText({ tabId, text }).catch(() => {});
-  chrome.action.setBadgeBackgroundColor({ tabId, color: "#262626" }).catch(() => {});
+  chrome.action.setBadgeBackgroundColor({ tabId, color: "#2052cf" }).catch(() => {});
 }
 
 chrome.tabs.onActivated.addListener(({ tabId }) => {
