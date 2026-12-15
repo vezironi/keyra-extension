@@ -123,7 +123,7 @@ The master password itself is never stored. How well the encrypted copies hold u
 
 **In both modes** your settings, including the sites where saving is turned off, are stored on disk. Browser memory holds the last 20 generated passwords and, after you sign in to a site, the login being offered for saving (on multi-step pages also the username), until you answer, close the tab or close the browser.
 
-Signing out removes the account's data from the extension's storage. The browser may keep remnants of deleted data in its own files for a while; of the vault, those are ciphertext.
+Signing out removes the account's data from the extension's storage. The browser may keep remnants of deleted data in its own files for a while; of the vault that is ciphertext, but your email address can be readable there.
 
 ### What the Keyra server can and can't see
 
