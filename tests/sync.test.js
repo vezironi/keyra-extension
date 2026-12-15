@@ -471,6 +471,68 @@ test("runs on one store do not overlap, a failed one does not block the next", a
   assert.deepEqual(results.map((r) => r.reason?.code ?? r.value.pending), ["offline", 0, 0]);
 });
 
+// The vault can be locked, wiping the caller's key, at any moment of a run.
+async function assertReadable({ store, server }, password) {
+  assert.deepEqual(await store.allPending(), []);
+  assert.equal(server.plain(id).password, password);
+  assert.deepEqual((await loadItems(store, key)).items, [server.plain(id)]);
+  assert.throws(() => open(new Uint8Array(32), server.records.get(id), recordAad("item", id)));
+}
+
+test("a key wiped during a push that meets a tombstone does not spoil the item", async () => {
+  const s = await setup();
+  s.server.write(login());
+  await syncOnce(s.store, s.client, key);
+  await change(s.store, { password: "mine", updatedAt: at(1) });
+  s.server.remove(id);
+  const callerKey = key.slice();
+  during(s.server, "push", () => callerKey.fill(0));
+  assert.deepEqual(await syncOnce(s.store, s.client, callerKey), { pulled: 1, pushed: 1, pending: 0 });
+  await assertReadable(s, "mine");
+});
+
+test("a key wiped during a push that meets another edit does not stop the merge", async () => {
+  const s = await setup();
+  s.server.write(login());
+  await syncOnce(s.store, s.client, key);
+  await change(s.store, { password: "mine", updatedAt: at(2) });
+  s.server.write(login({ password: "theirs", updatedAt: at(1) }));
+  const callerKey = key.slice();
+  during(s.server, "push", () => callerKey.fill(0));
+  assert.deepEqual(await syncOnce(s.store, s.client, callerKey), { pulled: 1, pushed: 1, pending: 0 });
+  await assertReadable(s, "mine");
+  assert.deepEqual(s.server.plain(id).passwordHistory, [{ password: "theirs", date: at(1) }]);
+});
+
+test("a key wiped while the run waits for another one does not matter", async () => {
+  const s = await setup();
+  await queueItem(s.store, key, login());
+  s.server.dropNextPushResponse(); // leaves the edit to the waiting run
+  const first = syncOnce(s.store, s.client, key);
+  const callerKey = key.slice();
+  const second = syncOnce(s.store, s.client, callerKey);
+  callerKey.fill(0);
+  await assert.rejects(first, { code: "offline" });
+  assert.deepEqual(await second, { pulled: 1, pushed: 1, pending: 0 });
+  await assertReadable(s, "p0");
+  assert.equal(key[0], 7, "the caller's own key is left alone");
+});
+
+test("an edit that wins unchanged keeps its ciphertext, a newer one still replaces it", async () => {
+  for (const newer of [false, true]) {
+    const s = await setup();
+    s.server.write(login());
+    await syncOnce(s.store, s.client, key);
+    await change(s.store, { password: "mine", updatedAt: at(1) });
+    const [sent] = await s.store.allPending();
+    s.server.remove(id);
+    if (newer) during(s.server, "push", () => change(s.store, { password: "newer", updatedAt: at(2) }));
+    await syncOnce(s.store, s.client, key);
+    await assertReadable(s, newer ? "newer" : "mine");
+    assert.equal(s.server.records.get(id).nonce === sent.nonce, !newer);
+  }
+});
+
 // Wraps the store and the client so `hook(n, "before" | "after")` runs around every async step.
 function instrument(store, client, hook) {
   let n = 0;

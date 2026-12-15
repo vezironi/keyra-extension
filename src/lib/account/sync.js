@@ -73,12 +73,16 @@ const runs = new WeakMap(); // store -> the last run, to keep them from overlapp
  *
  * Network errors are thrown; what was settled before stays settled. Calls on one store run
  * one after another. After `store.clear()` a running call fails with "store_cleared".
+ *
+ * Works on its own copy of `vaultKey`, taken before anything is awaited and wiped at the end:
+ * the caller may lock the vault and wipe its key at any time.
  */
 export function syncOnce(store, client, vaultKey) {
   const generation = store.generation;
+  const ownKey = new Uint8Array(vaultKey);
   const last = runs.get(store);
   const ready = last?.generation === generation ? last.done : Promise.resolve();
-  const run = ready.then(() => sync({ store, client, vaultKey, generation }));
+  const run = ready.then(() => sync({ store, client, vaultKey: ownKey, generation })).finally(() => ownKey.fill(0));
   runs.set(store, { generation, done: run.catch(() => {}) });
   return run;
 }
@@ -208,8 +212,7 @@ function acceptedResult({ baseRevision: _base, ...blob }, { revision, seq }) {
   return Number.isInteger(revision) && revision > 0 ? { outcome: "accepted", record: { ...blob, revision, seq } } : null;
 }
 
-// What to do with a conflict, or null when it cannot be resolved. Synchronous on purpose: the
-// key cannot be wiped by a lock between opening the two versions and sealing the merged one.
+// What to do with a conflict, or null when it cannot be resolved.
 function conflictResult(vaultKey, p, plain, server) {
   if (!isWireRecord(server) || server.type !== p.type) return null;
   let side = { deleted: true };
@@ -221,9 +224,12 @@ function conflictResult(vaultKey, p, plain, server) {
     if (side.plain === plain) return { outcome: "accepted", record: server };
   }
   const merged = resolve(p.type, { deleted: false, plain }, side).plain;
-  return {
-    outcome: "conflict",
-    record: server.revision === 0 ? null : server, // revision 0: the server has nothing for this id
-    pending: merged === side.plain ? null : { ...sealItem(vaultKey, p.id, merged), baseRevision: server.revision },
-  };
+  let pending = null;
+  if (merged !== side.plain) {
+    // An edit that won unchanged keeps its ciphertext, only its base moves.
+    const sealed = merged === plain ? p : sealItem(vaultKey, p.id, merged);
+    pending = { ...sealed, baseRevision: server.revision };
+  }
+  // Revision 0: the server has nothing for this id.
+  return { outcome: "conflict", record: server.revision === 0 ? null : server, pending };
 }
