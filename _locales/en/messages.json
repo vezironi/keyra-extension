@@ -3,7 +3,7 @@
     "message": "Keyra"
   },
   "extDescription": {
-    "message": "Autofill, login saving and a password generator for the Keyra password vault."
+    "message": "Autofill, login saving and a password generator for your Keyra vault. Works with a Keyra account or the desktop app."
   },
   "cmdAutofill": {
     "message": "Fill the login for this site"
@@ -234,7 +234,7 @@
     "message": "Connect to Keyra"
   },
   "pairBody": {
-    "message": "The extension works with the Keyra app on this computer. Your vault never goes to the cloud."
+    "message": "The extension asks the Keyra app on this computer for your logins and doesn't store a copy of your vault."
   },
   "pairStep1": {
     "message": "Open Keyra and unlock it."

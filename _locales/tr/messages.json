@@ -3,7 +3,7 @@
     "message": "Keyra"
   },
   "extDescription": {
-    "message": "Keyra parola kasası için otomatik doldurma, parola kaydetme ve parola üretici."
+    "message": "Keyra kasan için otomatik doldurma, giriş kaydetme ve parola üretici. Keyra hesabınla veya masaüstü uygulamasıyla çalışır."
   },
   "cmdAutofill": {
     "message": "Bu sitedeki girişi doldur"
@@ -234,7 +234,7 @@
     "message": "Keyra'ya bağlan"
   },
   "pairBody": {
-    "message": "Eklenti, bilgisayarındaki Keyra uygulamasıyla çalışır. Kasan hiçbir zaman buluta gönderilmez."
+    "message": "Eklenti, girişlerini bu bilgisayardaki Keyra uygulamasından ister ve kasanın bir kopyasını saklamaz."
   },
   "pairStep1": {
     "message": "Keyra'yı aç ve kilidini aç."
