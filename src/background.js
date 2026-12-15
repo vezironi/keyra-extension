@@ -1,10 +1,13 @@
-// Keyra extension background: talks to the desktop app and routes fills between the popup and pages.
+// Keyra extension background: gets logins from the desktop app or the Keyra account and routes
+// fills between the popup and pages.
 //
 // Trust boundary: page content scripts may only get credentials for logins that match
 // the tab's site, and only from frames on the same site as the tab. The popup is a
 // trusted extension page and may fill any item the user picks.
 
-import { KeyraError, browserName, call, connectionState, getPairing, pair, unpair } from "./lib/keyra.js";
+import * as account from "./lib/account/session.js";
+import { KeyraError, browserName, connectionState, getPairing, pair, unpair } from "./lib/keyra.js";
+import { call, getMode, setMode } from "./lib/source.js";
 import { getSettings, setSettings } from "./lib/settings.js";
 import { generate } from "./lib/generator.js";
 import { sameSite, siteHost } from "./lib/domain.js";
@@ -19,6 +22,10 @@ const t = (key, ...subs) => chrome.i18n.getMessage(key, subs.map(String)) || key
 const codeOf = (e) => (e instanceof KeyraError ? e.code : "unknown");
 const isWeb = (url) => /^https?:/.test(url || "");
 
+// Vault keys live in session storage: never open it to content scripts. Missing in Firefox,
+// where it is always closed to them.
+void chrome.storage.session.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" });
+
 // ---------------------------------------------------------------------------
 // Session storage helpers (survive service worker restarts, cleared with the browser).
 
@@ -31,6 +38,47 @@ const sessionRemove = (key) => chrome.storage.session.remove(key);
 async function addHistory(password) {
   const history = (await sessionGet("history")) || [];
   await sessionSet("history", [{ password, at: Date.now() }, ...history].slice(0, HISTORY_MAX));
+}
+
+// ---------------------------------------------------------------------------
+// The account session: what its changes mean here.
+
+/** Moves on sign-out: captured logins from before it must not be written back. */
+let signOuts = 0;
+
+/** The vault opened, closed or is another one: nothing shown for pages is valid anymore. */
+function vaultChanged() {
+  pageCache.clear();
+  pageEpoch++;
+  // Other tabs refresh their badge when they are activated.
+  chrome.tabs
+    .query({ active: true })
+    .then((tabs) => Promise.all(tabs.map((tab) => updateBadge(tab.id, tab.url))))
+    .catch(() => {});
+}
+
+account.onSessionChange((what) => {
+  if (what === "signingOut") signOuts++;
+  else vaultChanged();
+});
+
+chrome.alarms.onAlarm.addListener((alarm) => void account.handleAlarm(alarm.name));
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  const { oldValue, newValue } = changes.settings ?? {};
+  if (area === "local" && oldValue?.autoLockMinutes !== newValue?.autoLockMinutes) void account.applyAutoLock();
+});
+
+/** Opens where the vault is unlocked: the desktop app, or the popup in account mode. */
+async function show() {
+  if ((await getMode()) !== "account") return call("show");
+  try {
+    await chrome.action.openPopup();
+  } catch {
+    // Not supported, no focused window or no user gesture.
+    await chrome.tabs.create({ url: chrome.runtime.getURL("src/popup/popup.html") });
+  }
+  return {};
 }
 
 // ---------------------------------------------------------------------------
@@ -115,6 +163,7 @@ async function onCapture(sender, { username = "", password = "", currentPassword
   if (Date.now() - (recentCaptures.get(key) || 0) < 10_000) return;
   recentCaptures.set(key, Date.now());
 
+  const before = signOuts;
   let status;
   try {
     status = await call("check", { url: tab.url, username, password, currentPassword });
@@ -122,7 +171,7 @@ async function onCapture(sender, { username = "", password = "", currentPassword
     if (codeOf(e) !== "locked") return;
     status = { status: "locked" };
   }
-  if (status.status === "exists") return;
+  if (status.status === "exists" || before !== signOuts) return;
 
   await sessionSet(`pending:${tab.id}`, {
     kind: status.status === "changed" ? "update" : "save",
@@ -140,12 +189,14 @@ async function onCapture(sender, { username = "", password = "", currentPassword
 }
 
 async function takePending(tabId) {
+  const before = signOuts;
   const p = await sessionGet(`pending:${tabId}`);
   if (!p) return null;
   if (Date.now() - p.at > PENDING_TTL || p.shows >= PENDING_MAX_SHOWS) {
     await sessionRemove(`pending:${tabId}`);
     return null;
   }
+  if (before !== signOuts) return null;
   p.shows += 1;
   await sessionSet(`pending:${tabId}`, p);
   // The page never sees the password.
@@ -169,6 +220,7 @@ async function pendingAction(tabId, action) {
     return { done: action };
   }
 
+  await account.touch();
   const tab = await chrome.tabs.get(tabId);
   const url = isWeb(tab.url) && siteHost(tab.url) === p.host ? tab.url : `https://${p.host}/`;
   // Checked again: the vault may have been locked when the login was captured.
@@ -190,6 +242,7 @@ async function pendingAction(tabId, action) {
 // Data for the in-page menu.
 
 const pageCache = new Map();
+let pageEpoch = 0;
 
 async function pageInfo(sender) {
   const tab = sender.tab;
@@ -199,20 +252,22 @@ async function pageInfo(sender) {
 
   const cached = pageCache.get(tab.id);
   if (cached && cached.url === tab.url && Date.now() - cached.at < 5000) return { ...base, ...cached.info };
+  const before = pageEpoch;
   let info;
   try {
     info = { state: "unlocked", logins: await call("logins", { url: tab.url }, 5000) };
   } catch (e) {
     const code = codeOf(e);
-    info = { state: code === "not_paired" ? "unpaired" : code === "locked" ? "locked" : "offline", logins: [] };
+    info = { state: code === "not_paired" || code === "signed_out" ? "unpaired" : code === "locked" ? "locked" : "offline", logins: [] };
   }
-  pageCache.set(tab.id, { url: tab.url, at: Date.now(), info });
+  if (before === pageEpoch) pageCache.set(tab.id, { url: tab.url, at: Date.now(), info });
   return { ...base, ...info };
 }
 
 async function fillFromMenu(sender, id) {
   const tab = sender.tab;
   if (!tab?.id || !sameSite(sender.url || tab.url, tab.url)) throw new KeyraError("forbidden");
+  await account.touch();
   const matches = await call("logins", { url: tab.url });
   if (!matches.some((l) => l.id === id)) throw new KeyraError("forbidden");
   const login = await call("login", { id });
@@ -224,7 +279,7 @@ async function fillFromMenu(sender, id) {
 
 async function updateBadge(tabId, url) {
   let text = "";
-  if (isWeb(url) && (await getPairing())) {
+  if (isWeb(url) && (await getMode())) {
     try {
       const list = await call("logins", { url }, 3000);
       text = list.length ? String(list.length) : "";
@@ -253,19 +308,21 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 async function autofillTab(tab) {
   if (!tab?.id || !isWeb(tab.url)) return;
   try {
+    await account.touch();
     const [first] = await call("logins", { url: tab.url });
     if (!first) return toast(tab.id, t("noLoginsForSite"));
     const r = await fillLogin(tab, first.id);
     if (!r.filled) toast(tab.id, t("nothingToFill"));
   } catch (e) {
     const code = codeOf(e);
-    if (code === "locked") void call("show").catch(() => {});
+    if (code === "locked") void show().catch(() => {});
     toast(tab.id, t(`err_${code}`) || t("err_unknown"));
   }
 }
 
 async function generateInto(tab, frameId) {
   if (!tab?.id) return;
+  await account.touch();
   const password = await generateNew();
   const r = await fillPassword(tab, password, frameId);
   chrome.tabs.sendMessage(tab.id, { type: "copy", text: password, toast: t(r.filled ? "generatedFilled" : "generatedCopied") }, { frameId: frameId ?? 0 }).catch(() => {});
@@ -305,9 +362,9 @@ async function selfTest(tab) {
     }
   };
 
-  const pairing = await getPairing();
-  const ok =
+  const testApp = async () =>
     (await step("testPaired", async () => {
+      const pairing = await getPairing();
       if (!pairing) throw new KeyraError("not_paired");
       return pairing.name;
     })) &&
@@ -316,7 +373,16 @@ async function selfTest(tab) {
       if (!s.unlocked) throw new KeyraError("locked");
       return `Keyra ${s.version}`;
     }));
-  if (ok) {
+  const testAccount = async () => {
+    const open = await step("testAccount", async () => {
+      const { state } = await account.accountState();
+      if (state !== "unlocked") throw new KeyraError(state);
+    });
+    // The vault also works while syncing does not.
+    if (open) await step("testSync", testSync);
+    return open;
+  };
+  if (await ((await getMode()) === "account" ? testAccount() : testApp())) {
     let items;
     await step("testVault", async () => {
       items = await call("items", {}, 5000);
@@ -333,16 +399,64 @@ async function selfTest(tab) {
   return steps;
 }
 
+async function testSync() {
+  await account.syncNow();
+  const { sync, syncError } = (await account.accountState()).account;
+  if (sync === "error") throw new KeyraError(syncError === "record_quota_exceeded" ? syncError : "sync_failed");
+  if (sync === "offline" || sync === "relogin") throw new KeyraError(sync);
+}
+
 // ---------------------------------------------------------------------------
 // Messages from the popup and content scripts.
 
+/** What the popup shows first. Holds no key, token or 2FA challenge. */
+async function popupState() {
+  const [mode, pairing, pairingCode, session] = await Promise.all([getMode(), getPairing(), sessionGet("pairingCode"), account.accountState()]);
+  let state = "choose";
+  if (mode === "app") state = await connectionState();
+  if (mode === "account") state = session.state === "signed_out" ? "unpaired" : session.state;
+  return {
+    mode,
+    state,
+    pairing: pairing && { name: pairing.name, pairedAt: pairing.pairedAt, test: !!pairing.test },
+    pairingCode: pairingCode || null,
+    account: session.account,
+    account2fa: session.account2fa,
+  };
+}
+
+// Sent by the popup on its own; everything else it sends is something the user did.
+const PASSIVE = new Set(["state", "sync"]);
+
 async function fromPopup(msg) {
+  if (!PASSIVE.has(msg.type)) await account.touch();
   const tab = msg.tabId !== undefined ? await chrome.tabs.get(msg.tabId) : null;
   switch (msg.type) {
-    case "state": {
-      const [state, pairing, pairingCode] = await Promise.all([connectionState(), getPairing(), sessionGet("pairingCode")]);
-      return { state, pairing: pairing && { name: pairing.name, pairedAt: pairing.pairedAt, test: !!pairing.test }, pairingCode: pairingCode || null };
-    }
+    case "state":
+      return popupState();
+    case "signIn":
+      return account.signIn({ server: msg.server, email: msg.email, password: msg.password });
+    case "signIn2fa":
+      return account.signIn2fa(msg.code);
+    case "cancel2fa":
+      await account.cancel2fa();
+      return {};
+    case "unlock":
+      await account.unlock(msg.password);
+      return {};
+    case "lock":
+      await account.lock();
+      return {};
+    case "signOut":
+      await account.signOut({ force: msg.force === true });
+      return {};
+    case "sync":
+      await account.syncNow({ auto: msg.auto === true });
+      return {};
+    case "setMode":
+      await setMode(msg.mode);
+      vaultChanged();
+      return {};
     case "pair": {
       const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 100_000_000).padStart(8, "0").replace(/(\d{4})(\d{4})/, "$1-$2");
       await sessionSet("pairingCode", code);
@@ -351,15 +465,17 @@ async function fromPopup(msg) {
       } finally {
         await sessionRemove("pairingCode");
       }
+      vaultChanged();
       return {};
     }
     case "unpair":
       await unpair();
+      vaultChanged();
       return {};
     case "selfTest":
       return selfTest(tab);
     case "show":
-      return call("show");
+      return show();
     case "open":
       return call("open", { id: msg.id });
     case "tabLogins":
@@ -392,7 +508,7 @@ async function fromContent(msg, sender) {
     case "generate":
       return { password: await generateNew() };
     case "show":
-      return call("show");
+      return show();
     case "capture":
       await onCapture(sender, msg);
       return {};

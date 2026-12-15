@@ -21,7 +21,7 @@
     "message": "Generate a strong password with Keyra"
   },
   "err_locked": {
-    "message": "Keyra is locked. Unlock it in the app first."
+    "message": "Keyra is locked. Unlock it first."
   },
   "err_offline": {
     "message": "Can't reach Keyra."
@@ -49,6 +49,18 @@
   },
   "err_app_busy": {
     "message": "Keyra didn't respond. Try again."
+  },
+  "err_signed_out": {
+    "message": "You're not signed in to Keyra."
+  },
+  "err_relogin": {
+    "message": "Your session has ended. Sign in again."
+  },
+  "err_record_quota_exceeded": {
+    "message": "Your account's storage is full."
+  },
+  "err_sync_failed": {
+    "message": "Syncing failed. Try again later."
   },
   "err_unknown": {
     "message": "Something went wrong."
@@ -415,6 +427,12 @@
   },
   "testReachable": {
     "message": "Reaching Keyra"
+  },
+  "testAccount": {
+    "message": "Keyra account"
+  },
+  "testSync": {
+    "message": "Sync"
   },
   "testVault": {
     "message": "Vault (logins / cards / identities)"

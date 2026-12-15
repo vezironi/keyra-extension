@@ -21,7 +21,7 @@
     "message": "Keyra ile güçlü parola oluştur"
   },
   "err_locked": {
-    "message": "Keyra kilitli. Önce uygulamada kilidi aç."
+    "message": "Keyra kilitli. Önce kilidini aç."
   },
   "err_offline": {
     "message": "Keyra'ya ulaşılamıyor."
@@ -49,6 +49,18 @@
   },
   "err_app_busy": {
     "message": "Keyra yanıt vermedi. Tekrar dene."
+  },
+  "err_signed_out": {
+    "message": "Keyra hesabına giriş yapılmadı."
+  },
+  "err_relogin": {
+    "message": "Oturumun sona erdi. Yeniden giriş yap."
+  },
+  "err_record_quota_exceeded": {
+    "message": "Hesabının depolama alanı dolu."
+  },
+  "err_sync_failed": {
+    "message": "Senkronizasyon başarısız. Daha sonra tekrar dene."
   },
   "err_unknown": {
     "message": "Bir hata oluştu."
@@ -415,6 +427,12 @@
   },
   "testReachable": {
     "message": "Keyra'ya erişim"
+  },
+  "testAccount": {
+    "message": "Keyra hesabı"
+  },
+  "testSync": {
+    "message": "Senkronizasyon"
   },
   "testVault": {
     "message": "Kasa (giriş / kart / kimlik)"

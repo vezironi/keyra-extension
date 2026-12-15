@@ -136,7 +136,8 @@ export function createClient({ server, getTokens, setTokens, fetch }) {
 
   async function authed(method, path, body) {
     let tokens = await getTokens();
-    if (!tokens || !tokens.accessToken) throw fail("relogin");
+    if (!tokens) throw fail("relogin");
+    if (!tokens.accessToken) tokens = await refresh();
     const used = tokens.accessToken;
     try {
       return await send(f, base, method, path, { body, token: used });

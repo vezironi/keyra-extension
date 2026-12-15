@@ -256,3 +256,11 @@ test("invalid server is rejected by login and createClient", async () => {
   await assert.rejects(login({ server: "http://x.com", email: "a@b.co", password: "p", deviceName: "d", fetch: fake(() => json(200, {})) }), { code: "invalid_server" });
   assert.throws(() => createClient({ server: "http://x.com", ...store(null) }), { code: "invalid_server" });
 });
+
+test("a missing access token is refreshed first", async () => {
+  const st = store({ accessToken: undefined, refreshToken: "r1" });
+  const f = fake((path) => (path === "/v1/auth/refresh" ? json(200, TOKENS(2)) : json(200, syncBody)));
+  await createClient({ server: SERVER, ...st, fetch: f }).pull(0, false);
+  assert.deepEqual(f.paths(), ["/v1/auth/refresh", "/v1/sync"]);
+  assert.equal(f.calls[1].init.headers.authorization, "Bearer a2");
+});

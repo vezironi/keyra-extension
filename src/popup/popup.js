@@ -108,7 +108,9 @@ let poll = null;
 async function refreshState() {
   try {
     const r = await bg("state");
-    state = r.state;
+    // The choice and sign-in screens are not here yet: offer pairing, as before.
+    state = r.state === "choose" ? "unpaired" : r.state;
+    if (state === "unlocked" && r.mode === "account") bg("sync", { auto: true }).catch(() => {});
     pairing = r.pairing;
     pairingCode = r.pairingCode;
   } catch {

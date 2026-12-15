@@ -1,0 +1,229 @@
+// The background as a whole: messages in, tab messages and badges out.
+import "fake-indexeddb/auto";
+import { beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { installChrome } from "./chrome-mock.js";
+import { EMAIL, FakeApi, PASSWORD, SERVER, vectors } from "./fake-api.js";
+
+const env = installChrome();
+const { chrome, local, session, tabs, log, origin } = env;
+let api;
+/** Answers the desktop app's bridge: `(body) => response`, or null when the app is closed. */
+let app = null;
+globalThis.fetch = async (url, init) => {
+  if (!url.startsWith("http://127.0.0.1:47390/")) return api.fetch(url, init);
+  if (!app) throw new TypeError("connection refused");
+  return new Response(JSON.stringify(app(JSON.parse(init.body))));
+};
+await import("../src/background.js");
+
+const MINUTE = 60_000;
+const realNow = Date.now;
+let skew = 0;
+Date.now = () => realNow() + skew;
+
+const settled = () => new Promise((r) => setTimeout(r, 30));
+const item = { id: "00000000-0000-4000-8000-000000000001", type: "login", name: "Example", username: "ann", password: "p0", urls: ["https://example.com"], updatedAt: "2026-01-01T00:00:00.000Z" };
+const tab = { id: 1, url: "https://example.com/login" };
+const page = { id: "keyra-test", url: tab.url, tab, frameId: 0 };
+const popupPage = { id: "keyra-test", url: `${origin}src/popup/popup.html` };
+
+function send(msg, sender) {
+  return new Promise((resolve) => chrome.runtime.onMessage.emit(msg, sender, resolve));
+}
+const popup = async (type, params = {}) => {
+  const res = await send({ type, ...params }, popupPage);
+  if (!res.ok) throw Object.assign(new Error(res.error), { code: res.error });
+  return res.result;
+};
+const signIn = () => popup("signIn", { server: SERVER, email: EMAIL, password: PASSWORD });
+
+beforeEach(async () => {
+  skew = 0;
+  app = null;
+  api = new FakeApi();
+  await popup("signOut", { force: true });
+  await settled();
+  local.data = {};
+  session.data = {};
+  tabs.clear();
+  tabs.set(tab.id, tab);
+  log.badges.clear();
+  Object.assign(log, { tabMessages: [], opened: [], popups: 0 });
+  api = new FakeApi();
+  api.sync.write(item);
+});
+
+test("state: choose, then the account; the session is closed to pages", async () => {
+  assert.deepEqual(await popup("state"), { mode: null, state: "choose", pairing: null, pairingCode: null, account: null, account2fa: null });
+  assert.equal(session.accessLevel, "TRUSTED_CONTEXTS");
+  assert.deepEqual(await signIn(), { status: "done" });
+  await popup("sync");
+  const r = await popup("state");
+  assert.deepEqual([r.mode, r.state, r.account.email, r.account.sync], ["account", "unlocked", EMAIL, "idle"]);
+  assert.equal((await popup("items")).logins.length, 1);
+  await popup("lock");
+  assert.equal((await popup("state")).state, "locked");
+  await assert.rejects(popup("items"), { code: "locked" });
+  await assert.rejects(popup("setMode", { mode: "app" }), { code: "account_exists" });
+});
+
+test("a paired browser keeps using the app", async () => {
+  local.data.pairing = { client: "c", token: "t", name: "Chrome", pairedAt: 1 };
+  assert.deepEqual([(await popup("state")).mode, (await popup("state")).state], ["app", "offline"]);
+  app = (body) => ({ ok: true, result: body.type === "status" ? { unlocked: true, version: "1" } : { logins: [], cards: [], identities: [] } });
+  const r = await popup("state");
+  assert.deepEqual([r.state, r.pairing, r.account], ["unlocked", { name: "Chrome", pairedAt: 1, test: false }, null]);
+  assert.deepEqual(await popup("items"), { logins: [], cards: [], identities: [] });
+});
+
+test("pages cannot reach account messages or account data", async () => {
+  await signIn();
+  for (const type of ["state", "signIn", "signIn2fa", "cancel2fa", "unlock", "lock", "signOut", "sync", "setMode", "items", "login", "selfTest"]) {
+    assert.deepEqual(await send({ type, id: item.id, force: true, mode: null }, page), { ok: false, error: "bad_request" }, type);
+  }
+  assert.ok(local.data.account && session.data.vaultKey);
+  const info = (await send({ type: "pageInfo" }, page)).result;
+  assert.deepEqual(Object.keys(info).sort(), ["autoCopyTotp", "inlineMenu", "logins", "state"]);
+  assert.ok(!JSON.stringify(info).includes(EMAIL));
+});
+
+test("nothing the popup is told holds a key, a token or the challenge", async () => {
+  api.code = "123456";
+  const answers = [await signIn(), await popup("state")];
+  assert.deepEqual(answers[1].account2fa, { email: EMAIL });
+  const { challenge, wrapKey } = session.data.signIn2fa;
+  answers.push(await popup("signIn2fa", { code: "123456" }), await popup("sync"), await popup("state"), await popup("selfTest", { tabId: 1 }));
+  const text = JSON.stringify(answers);
+  for (const secret of [challenge, wrapKey, session.data.vaultKey, session.data.accessToken, "refresh-", vectors.authKey]) assert.ok(!text.includes(secret));
+});
+
+test("page state follows the vault at once: unlocked, locked, unpaired", async () => {
+  const state = async () => (await send({ type: "pageInfo" }, page)).result.state;
+  assert.equal(await state(), "unpaired");
+  await signIn();
+  await popup("sync");
+  assert.equal(await state(), "unlocked");
+  await popup("lock");
+  await settled();
+  assert.equal(await state(), "locked");
+  assert.equal(log.badges.get(1), "");
+  await popup("unlock", { password: PASSWORD });
+  await settled();
+  assert.equal(await state(), "unlocked");
+  assert.equal(log.badges.get(1), "1");
+  await popup("signOut", { force: true });
+  await settled();
+  assert.equal(await state(), "unpaired");
+  assert.equal(log.badges.get(1), "");
+  await popup("setMode", { mode: "account" });
+  assert.equal((await popup("state")).state, "unpaired");
+  assert.equal(await state(), "unpaired");
+});
+
+test("user actions restart the auto-lock, polling and pages do not", async () => {
+  await signIn();
+  const last = () => session.data.lastActivity;
+  const start = last();
+  skew = MINUTE;
+  await popup("state");
+  await popup("sync");
+  await send({ type: "pageInfo" }, page);
+  await send({ type: "capture", username: "x", password: "y" }, page);
+  await send({ type: "getPending" }, page);
+  assert.equal(last(), start);
+  await popup("tabLogins", { tabId: 1 });
+  assert.ok(last() >= start + MINUTE);
+  skew = 2 * MINUTE;
+  assert.equal((await send({ type: "fillFromMenu", id: item.id }, page)).result.password, "p0");
+  assert.ok(last() >= start + 2 * MINUTE);
+  skew = 3 * MINUTE;
+  assert.deepEqual((await send({ type: "pendingAction", action: "save" }, page)).result, { done: "saved" });
+  assert.ok(last() >= start + 3 * MINUTE);
+  skew = 4 * MINUTE;
+  chrome.commands.onCommand.emit("autofill", tab);
+  await settled();
+  assert.ok(last() >= start + 4 * MINUTE);
+});
+
+test("a shorter auto-lock applies at once, the alarm locks too", async () => {
+  await signIn();
+  skew = 6 * MINUTE;
+  await chrome.storage.local.set({ settings: { autoLockMinutes: 5 } });
+  await settled();
+  assert.deepEqual(session.data, {});
+  skew = 0;
+  await popup("unlock", { password: PASSWORD });
+  skew = 5 * MINUTE;
+  chrome.alarms.onAlarm.emit({ name: "keyra-lock" });
+  await settled();
+  assert.deepEqual(session.data, {});
+});
+
+test("signing out forgets captured logins, also one being shown or checked", async () => {
+  await signIn();
+  await send({ type: "capture", username: "bob", password: "captured" }, page);
+  assert.ok(session.data["pending:1"]);
+  let out;
+  session.after = async (op, key) => {
+    if (op === "get" && key === "pending:1") out ??= popup("signOut", { force: true });
+  };
+  await send({ type: "getPending" }, page);
+  session.after = null;
+  await out;
+  await settled();
+  assert.deepEqual(session.data, {});
+
+  await signIn();
+  const capture = send({ type: "capture", username: "eve", password: "captured2" }, page);
+  await popup("signOut", { force: true });
+  await capture;
+  await settled();
+  assert.deepEqual(session.data, {});
+});
+
+test("show opens the popup in account mode, or a tab when it cannot", async () => {
+  await signIn();
+  assert.equal((await send({ type: "show" }, page)).ok, true);
+  assert.equal(log.popups, 1);
+  const { openPopup } = chrome.action;
+  chrome.action.openPopup = async () => { throw new Error("no window"); };
+  await popup("show");
+  chrome.action.openPopup = openPopup;
+  assert.deepEqual(log.opened, [`${origin}src/popup/popup.html`]);
+});
+
+test("self test: account and sync steps, every key has a text in both languages", async () => {
+  await signIn();
+  const ok = await popup("selfTest", { tabId: 1 });
+  assert.deepEqual(ok.map((s) => [s.key, s.ok]), [["testAccount", true], ["testSync", true], ["testVault", true], ["testSite", true], ["testGenerator", true]]);
+  const failures = [];
+  api.online = false;
+  failures.push(...await popup("selfTest", { tabId: 1 }));
+  api.online = true;
+  for (const error of ["internal_error", "record_quota_exceeded"]) {
+    api.syncError = { status: 500, body: { error } };
+    failures.push(...await popup("selfTest", { tabId: 1 }));
+  }
+  api.syncError = null;
+  api.sessions.clear();
+  failures.push(...await popup("selfTest", { tabId: 1 }));
+  await popup("lock");
+  failures.push(...await popup("selfTest", { tabId: 1 }));
+  await popup("signOut", { force: true });
+  await popup("setMode", { mode: "account" });
+  failures.push(...await popup("selfTest", { tabId: 1 }));
+  const codes = failures.filter((s) => !s.ok).map((s) => s.detail);
+  assert.deepEqual(codes, ["offline", "sync_failed", "record_quota_exceeded", "relogin", "locked", "signed_out"]);
+  for (const lang of ["en", "tr"]) {
+    const texts = JSON.parse(readFileSync(new URL(`../_locales/${lang}/messages.json`, import.meta.url), "utf8"));
+    for (const key of [...ok.map((s) => s.key), ...codes.map((c) => `err_${c}`)]) assert.ok(texts[key]?.message, `${lang} ${key}`);
+  }
+});
+
+test("manifest: only the alarms permission is new", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
+  assert.equal(manifest.version, "0.2.0");
+  assert.deepEqual(manifest.permissions, ["storage", "tabs", "contextMenus", "webNavigation", "clipboardWrite", "favicon", "alarms"]);
+});
