@@ -101,7 +101,7 @@ test("pages cannot reach account messages or account data", async () => {
 test("nothing the popup is told holds a key, a token or the challenge", async () => {
   api.code = "123456";
   const answers = [await signIn(), await popup("state")];
-  assert.deepEqual(answers[1].account2fa, { email: EMAIL });
+  assert.deepEqual(answers[1].account2fa, { email: EMAIL, server: SERVER });
   const { challenge, wrapKey } = session.data.signIn2fa;
   answers.push(await popup("signIn2fa", { code: "123456" }), await popup("sync"), await popup("state"), await popup("selfTest", { tabId: 1 }));
   const text = JSON.stringify(answers);
@@ -138,6 +138,7 @@ test("user actions restart the auto-lock, polling and pages do not", async () =>
   skew = MINUTE;
   await popup("state");
   await popup("sync");
+  await popup("items", { auto: true });
   await send({ type: "pageInfo" }, page);
   await send({ type: "capture", username: "x", password: "y" }, page);
   await send({ type: "getPending" }, page);

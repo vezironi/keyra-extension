@@ -168,16 +168,16 @@ test("a first sign-in clears what an earlier account left in the store", async (
   assert.equal(api.sync.pulls[0].since, 0);
 });
 
-test("2FA: survives a worker restart, a wrong code can be corrected, only the email is shown", async () => {
+test("2FA: survives a worker restart, a wrong code can be corrected, only the email and server are shown", async () => {
   const { s, api, session, local } = await setup();
   api.code = "123456";
   assert.deepEqual(await s.signIn(creds()), { status: "2fa" });
   assert.deepEqual(local.data, {});
-  assert.deepEqual(await s.accountState(), { state: "signed_out", account: null, account2fa: { email: EMAIL } });
+  assert.deepEqual(await s.accountState(), { state: "signed_out", account: null, account2fa: { email: EMAIL, server: SERVER } });
 
   const s2 = await restart();
   await assert.rejects(s2.signIn2fa("000000"), { code: "invalid_code" });
-  assert.deepEqual((await s2.accountState()).account2fa, { email: EMAIL });
+  assert.deepEqual((await s2.accountState()).account2fa, { email: EMAIL, server: SERVER });
   assert.deepEqual(await s2.signIn2fa("123 456"), { status: "done" });
   assert.ok(!("signIn2fa" in session.data));
   assert.equal((await s2.accountState()).account2fa, null);

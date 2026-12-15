@@ -1,181 +1,160 @@
 import { generate, passwordStrength } from "../lib/generator.js";
-import { getSettings, setSettings } from "../lib/settings.js";
+import { errorText } from "../lib/keyra.js";
+import { AUTO_LOCK_MINUTES, getSettings, setSettings } from "../lib/settings.js";
 import { siteHost } from "../lib/domain.js";
-
-const t = (key, ...subs) => chrome.i18n.getMessage(key, subs.map(String)) || key;
-
-// The app's mark (Logo.tsx) and the Lucide icons it uses (lucide.dev, ISC license).
-const ICON = {
-  logo: '<svg viewBox="5 5.75 90 90" fill="none" aria-hidden="true"><path d="M32,46 V31 A18,18 0 0 1 68,31 V46" stroke="currentColor" stroke-width="11"/><path fill="currentColor" fill-rule="evenodd" d="M36,40 H64 A20,20 0 0 1 84,60 V74 A20,20 0 0 1 64,94 H36 A20,20 0 0 1 16,74 V60 A20,20 0 0 1 36,40 Z M35,66 a5.5,9 0 1 0 11,0 a5.5,9 0 1 0 -11,0 Z M54,66 a5.5,9 0 1 0 11,0 a5.5,9 0 1 0 -11,0 Z"/></svg>',
-  settings: s('<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>'),
-  external: s('<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>'),
-  user: s('<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>'),
-  key: s('<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/>'),
-  timer: s('<line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/>'),
-  fill: s('<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>'),
-  copy: s('<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>'),
-  refresh: s('<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>'),
-  search: s('<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>'),
-  plug: s('<path d="M12 22v-5"/><path d="M15 8V2"/><path d="M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z"/><path d="M9 8V2"/>'),
-  login: s('<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>'),
-  card: s('<rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/><path d="M6 14h2"/>'),
-  identity: s('<path d="M13 19a4 4 0 00-8 0"/><path d="M16 10h2"/><path d="M16 14h2"/><circle cx="9" cy="12" r="3"/><rect x="2" y="5" width="20" height="14" rx="2"/>'),
-  back: s('<path d="m15 18-6-6 6-6"/>'),
-  trash: s('<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>'),
-  flask: s('<path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/>'),
-  star: s('<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/>'),
-  check: s('<path d="M20 6 9 17l-5-5"/>'),
-  x: s('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
-};
-
-function s(paths) {
-  return `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
-}
-
-/** Small DOM builder; strings become text nodes, so vault data is never parsed as HTML. */
-function h(tag, props = {}, ...children) {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (v === undefined || v === null || v === false) continue;
-    if (k === "class") e.className = v;
-    else if (k === "html") e.innerHTML = v;
-    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
-    else e.setAttribute(k, v === true ? "" : v);
-  }
-  for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) e.append(c instanceof Node ? c : document.createTextNode(String(c)));
-  return e;
-}
-
-const $ = (id) => document.getElementById(id);
-
-async function bg(type, params = {}) {
-  const res = await chrome.runtime.sendMessage({ type, ...params });
-  if (!res?.ok) throw new Error(res?.error || "unknown");
-  return res.result;
-}
-
-const errText = (e) => t(`err_${e.message}`) || t("err_unknown");
-
-let toastTimer;
-function toast(text) {
-  const el = $("toast");
-  el.textContent = text;
-  el.classList.add("on");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("on"), 1800);
-}
-
-async function copy(text, label) {
-  if (!text) return;
-  try {
-    await navigator.clipboard.writeText(text);
-    toast(t("copied", label));
-  } catch {
-    toast(t("err_unknown"));
-  }
-}
-
-function iconBtn(icon, title, onclick) {
-  return h("button", { class: "icon-btn", type: "button", title, "aria-label": title, html: ICON[icon], onclick: (e) => (e.stopPropagation(), onclick(e)) });
-}
-
-// Category and letter colors of keyra-app/src/components/visuals.tsx.
-const TYPE_COLOR = { login: "#2f6fe0", card: "#3fa35b", identity: "#9b55d6" };
-const TILE_COLORS = ["#2e8bc6", "#5e5d63", "#fd933f", "#646f85", "#2944af", "#f38c4a", "#9761ed", "#2d3037", "#5085ef", "#e05692", "#f4aa3f", "#686fe3", "#3fa35b", "#e5484d"];
-
-function typeTile(type, size = "") {
-  return h("span", { class: `tile ${size}`, style: `--tile:${TYPE_COLOR[type]}`, html: ICON[type] });
-}
-
-/** The first letter on a color picked by name, so an item looks the same here and in the app. */
-function letterTile(name) {
-  let hash = 0;
-  for (const ch of name.toLowerCase()) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
-  return h("span", { class: "tile", style: `--tile:${TILE_COLORS[hash % TILE_COLORS.length]}` }, (name.trim()[0] ?? "?").toLocaleUpperCase());
-}
-
-function siteTile(url, name) {
-  const host = siteHost(url);
-  const letter = () => letterTile(name || host || "?");
-  if (!host || host.includes(":")) return letter();
-  // Chrome's local favicon cache ("favicon" permission), so vault sites are never sent to a third party.
-  // Firefox has no such API; the request fails there and the letter fallback is shown.
-  const pageUrl = /^https?:\/\//i.test(url) ? url : `https://${host}/`;
-  const src = `${chrome.runtime.getURL("/_favicon/")}?pageUrl=${encodeURIComponent(pageUrl)}&size=32`;
-  const img = h("img", { src, alt: "" });
-  const box = h("span", { class: "tile plain" }, img);
-  img.onerror = () => box.replaceWith(letter());
-  return box;
-}
-
-/** A full-view screen: the mark, a title, a line of text, then the controls. */
-function screen(title, body, ...children) {
-  return h("div", { class: "screen" }, h("span", { class: "logo", html: ICON.logo }), h("h2", {}, title), h("p", { class: "lead" }, body), children);
-}
-
-function emptyCard(icon, title, body) {
-  return h("div", { class: "card empty" }, h("span", { class: "glyph", html: ICON[icon] }), h("h2", {}, title), h("p", { class: "muted" }, body));
-}
-
-function errorCard(e) {
-  return h("div", { class: "card pad" }, h("p", { class: "error" }, errText(e)));
-}
-
-function spinner() {
-  return h("div", { class: "waiting" }, h("span", { class: "spin" }));
-}
+import { askSignOut, renderChoose, renderFooter, renderSignIn, renderTwoFactor, renderUnlock, screenOf, updateSignOut } from "./account.js";
+import { $, ICON, bg, copy, emptyCard, errText, errorCard, h, iconBtn, screen, siteTile, spinner, t, toast, typeTile } from "./dom.js";
 
 // ---------------------------------------------------------------------------
 // State
+//
+// The background is asked again and again while the popup is open. A new answer updates the header,
+// the footer and, through `onData`, parts of the view; the view is drawn anew only when another
+// screen is due, so nothing the user is doing gets lost.
+
+const POLL_MS = 1500;
 
 let tab = null;
-let state = "loading";
-let pairing = null;
-let pairingCode = null;
+/** The background's last answer to "state". */
+let data = null;
 let current = localStorage.getItem("tab") || "site";
-let poll = null;
+/** The open sign-in form: { email, server, error }. */
+let signIn = null;
+/** The sign-in whose code is asked on the screen: { email, server }. */
+let waiting = null;
+let pairError = "";
 
-async function refreshState() {
+/** Identifies what is drawn, see screenKey(). */
+let shown = "";
+/** Counts the drawings: who waited for something checks it before drawing. */
+let drawn = 0;
+/** The drawing whose form is being sent; it stays until the answer is there. */
+let sending = null;
+/** The view's own update for new data, if it has one. */
+let onData = null;
+let updateFooter = null;
+
+let asked = 0;
+let answered = 0;
+
+async function load() {
+  const n = ++asked;
+  let next;
   try {
-    const r = await bg("state");
-    // The choice and sign-in screens are not here yet: offer pairing, as before.
-    state = r.state === "choose" ? "unpaired" : r.state;
-    if (state === "unlocked" && r.mode === "account") bg("sync", { auto: true }).catch(() => {});
-    pairing = r.pairing;
-    pairingCode = r.pairingCode;
-  } catch {
-    state = "offline";
+    next = await bg("state");
+  } catch (e) {
+    next = data ?? { mode: null, state: "error", error: e.message };
   }
+  if (n < answered) return; // a later question was answered first
+  answered = n;
+  data = next;
+}
+
+/** Identifies the screen that is due. Another account or mode is another screen. */
+const screenKey = () => [screenOf(data, { current, signIn }), data.mode, data.account?.email, data.pairing?.pairedAt, data.pairingCode].join("|");
+
+function update() {
   renderHeader();
+  updateSignOut(data.account);
+  if (sending !== drawn) {
+    if (waiting && !data.account2fa) codeGone();
+    if (screenKey() !== shown) return render();
+    onData?.();
+  }
+  renderFooterFor(shown);
+}
+
+async function refresh() {
+  await load();
+  update();
+}
+
+/** Sends something the user asked for; a failure is shown as a toast. */
+async function act(type, params) {
+  try {
+    await bg(type, params);
+  } catch (e) {
+    toast(errText(e));
+  }
+  await refresh();
+}
+
+/**
+ * Sends the form on the screen and resolves to its error code or null. `settle(error)` runs with
+ * the new state in place, before the next screen is chosen.
+ */
+async function submit(type, params, settle = () => {}) {
+  const form = drawn;
+  sending = form;
+  let error = null;
+  try {
+    await bg(type, params);
+  } catch (e) {
+    error = e.message;
+  }
+  await load();
+  if (sending === form) sending = null;
+  if (drawn === form) settle(error);
+  update();
+  return error;
+}
+
+/** Nobody waits for the code anymore: back to the form, unless there is nothing to sign in to. */
+function codeGone(error) {
+  const done = data.account && (error ? error === "cancelled" : data.state === "locked" || data.account.sync !== "relogin");
+  signIn = done ? null : { ...waiting, error: error ?? "invalid_challenge" };
+  waiting = null;
+}
+
+async function syncNow(params) {
+  const run = bg("sync", params).catch(() => {}); // how it went is in the state
+  await refresh();
+  await run;
+  await refresh();
+}
+
+function openSignIn() {
+  signIn = {};
+  update();
+}
+
+function openSignOut() {
+  askSignOut(data.account, async (force) => {
+    let error = null;
+    try {
+      await bg("signOut", { force });
+      signIn = null;
+    } catch (e) {
+      error = e.message;
+    }
+    await refresh();
+    return error;
+  });
 }
 
 function renderHeader() {
+  const { mode, state, pairing } = data;
   const status = $("status");
+  const text = { unlocked: t("stateUnlocked"), locked: t("stateLocked"), offline: t("stateOffline"), unpaired: mode === "app" && t("stateUnpaired") }[state];
+  status.hidden = !text;
   status.className = `status ${state}`;
-  status.textContent = { unlocked: t("stateUnlocked"), locked: t("stateLocked"), offline: t("stateOffline"), unpaired: t("stateUnpaired"), loading: "…" }[state];
-  $("btn-open").hidden = state === "unpaired";
+  status.textContent = text || "";
+  $("btn-open").hidden = mode !== "app" || state === "unpaired";
   const badge = $("test-badge");
-  badge.hidden = !pairing?.test;
+  badge.hidden = mode !== "app" || !pairing?.test;
   badge.textContent = t("testBadge");
-}
-
-function setPolling(on) {
-  clearInterval(poll);
-  poll = null;
-  if (!on) return;
-  poll = setInterval(async () => {
-    const before = state;
-    await refreshState();
-    if (state !== before || (state === "unpaired" && !pairingCode)) render();
-  }, 1500);
 }
 
 // ---------------------------------------------------------------------------
 // Rendering
 
+const onForm = (key) => /^(signIn|code)\|/.test(key);
+
 function renderTabs() {
   const tabs = $("tabs");
-  tabs.hidden = current === "settings";
+  const form = onForm(shown);
+  $("btn-settings").hidden = form;
+  tabs.hidden = form || current === "settings";
   tabs.replaceChildren(
     ...[
       ["site", t("tabSite")],
@@ -187,98 +166,175 @@ function renderTabs() {
   );
 }
 
+function renderFooterFor(key) {
+  updateFooter(data, !onForm(key) && !key.startsWith("choose|"));
+}
+
 function go(view) {
   current = view;
+  pairError = "";
   if (view !== "settings") localStorage.setItem("tab", view);
   render();
 }
 
-async function render() {
+function render() {
+  shown = screenKey();
+  drawn++;
+  onData = null;
   renderTabs();
+  renderFooterFor(shown);
   const view = $("view");
-  setPolling(false);
-  if (current === "generator") return renderGenerator(view);
-  if (current === "settings") return renderSettings(view);
-  if (state !== "unlocked") return renderStatePanel(view);
-  if (current === "vault") return renderVault(view);
-  return renderSite(view);
+  view.scrollTop = 0;
+  SCREENS[screenOf(data, { current, signIn })](view);
 }
 
-function renderStatePanel(view) {
-  if (state === "unpaired") {
-    if (pairingCode) {
-      setPolling(true);
-      view.replaceChildren(
-        screen(
-          t("pairWaitTitle"),
-          t("pairWaitBody"),
-          h("div", { class: "card pad" }, h("div", { class: "code" }, pairingCode), h("div", { class: "waiting muted" }, h("span", { class: "spin" }), t("pairWaiting"))),
-        ),
-      );
-      return;
-    }
-    const btn = h("button", { class: "btn primary", type: "button", html: ICON.plug }, t("pairButton"));
-    const testBtn = h("button", { class: "btn", type: "button", html: ICON.flask }, t("pairTestButton"));
-    const error = h("p", { class: "error" });
-    const start = async (test) => {
-      btn.disabled = testBtn.disabled = true;
-      error.textContent = "";
-      const pairingPromise = bg("pair", { test });
-      // Show the code as soon as the background has made it.
-      setTimeout(async () => {
-        await refreshState();
-        if (pairingCode) render();
-      }, 250);
-      try {
-        await pairingPromise;
-        await refreshState();
-        toast(t("pairDone"));
-        render();
-      } catch (e) {
-        await refreshState();
-        render();
-        const msg = $("view").querySelector(".screen .error");
-        if (msg) msg.textContent = errText(e);
-      }
-    };
-    btn.onclick = () => start(false);
-    testBtn.onclick = () => start(true);
+/** For after an await: whether the view still belongs to who asks. */
+function drawing() {
+  const mine = drawn;
+  return () => mine === drawn;
+}
+
+const SCREENS = {
+  choose: (view) => renderChoose(view, { onAccount: openSignIn, onApp: () => act("setMode", { mode: "app" }) }),
+  signIn: (view) =>
+    renderSignIn(view, {
+      ...signIn,
+      account: data.account,
+      onSignOut: openSignOut,
+      onBack() {
+        signIn = null;
+        if (data.mode === "account" && !data.account) void act("setMode", { mode: null });
+        else update();
+      },
+      send: (params) =>
+        submit("signIn", params, (error) => {
+          if (error) return;
+          signIn = null;
+          if (!data.account2fa) current = "site";
+        }),
+    }),
+  code(view) {
+    waiting = data.account2fa;
+    signIn = null;
+    renderTwoFactor(view, {
+      onBack() {
+        signIn = { ...waiting };
+        waiting = null;
+        void act("cancel2fa");
+      },
+      send: (code) =>
+        submit("signIn2fa", { code }, (error) => {
+          if (data.account2fa) return;
+          if (error) return codeGone(error);
+          waiting = null;
+          current = "site";
+        }),
+    });
+  },
+  unlock: (view) => renderUnlock(view, { account: data.account, onSignOut: openSignOut, send: (password) => submit("unlock", { password }) }),
+  pair: renderPair,
+  pairing: (view) =>
     view.replaceChildren(
       screen(
-        t("pairTitle"),
-        t("pairBody"),
-        h("div", { class: "card pad" }, h("ol", { class: "steps" }, h("li", {}, t("pairStep1")), h("li", {}, t("pairStep2")), h("li", {}, t("pairStep3"))), error, btn),
-        h("div", { class: "test-box" }, testBtn, h("p", { class: "muted" }, t("pairTestBody"))),
-      ),
-    );
-    return;
-  }
-
-  if (state === "locked") {
-    setPolling(true);
-    view.replaceChildren(
-      screen(
-        t("lockedTitle"),
-        t("lockedBody"),
-        h("div", { class: "card pad" }, h("button", { class: "btn primary", type: "button", html: ICON.external, onclick: () => bg("show").catch(() => {}) }, t("openKeyra"))),
-      ),
-    );
-    return;
-  }
-
-  setPolling(true);
-  view.replaceChildren(
-    screen(
-      t("offlineTitle"),
-      t("offlineBody"),
-      h(
-        "div",
-        { class: "card pad" },
-        h("ol", { class: "steps" }, h("li", {}, t("offlineStep1")), h("li", {}, t("offlineStep2"))),
-        h("button", { class: "btn", type: "button", html: ICON.refresh, onclick: async () => (await refreshState(), render()) }, t("retry")),
+        { title: t("pairWaitTitle"), body: t("pairWaitBody") },
+        h("div", { class: "card pad" }, h("div", { class: "code" }, data.pairingCode), h("div", { class: "waiting muted" }, h("span", { class: "spin" }), t("pairWaiting"))),
       ),
     ),
+  locked: (view) =>
+    view.replaceChildren(
+      screen(
+        { title: t("lockedTitle"), body: t("lockedBody") },
+        h("div", { class: "card pad" }, h("button", { class: "btn primary", type: "button", html: ICON.external, onclick: () => bg("show").catch(() => {}) }, t("openKeyra"))),
+      ),
+    ),
+  offline: (view) =>
+    view.replaceChildren(
+      screen(
+        { title: t("offlineTitle"), body: t("offlineBody") },
+        h(
+          "div",
+          { class: "card pad" },
+          h("ol", { class: "steps" }, h("li", {}, t("offlineStep1")), h("li", {}, t("offlineStep2"))),
+          h("button", { class: "btn", type: "button", html: ICON.refresh, onclick: refresh }, t("retry")),
+        ),
+      ),
+    ),
+  error: (view) => view.replaceChildren(h("div", { class: "card pad" }, h("p", { class: "error" }, errorText(data.error)))),
+  site: renderSite,
+  vault: renderVault,
+  generator: renderGenerator,
+  settings: renderSettings,
+};
+
+function renderPair(view) {
+  const btn = h("button", { class: "btn primary", type: "button", html: ICON.plug }, t("pairButton"));
+  const testBtn = h("button", { class: "btn", type: "button", html: ICON.flask }, t("pairTestButton"));
+  const error = h("p", { class: "error", role: "alert" }, pairError && errorText(pairError));
+  const start = async (test) => {
+    btn.disabled = testBtn.disabled = true;
+    error.textContent = pairError = "";
+    const request = bg("pair", { test });
+    // Show the code as soon as the background has made it.
+    setTimeout(refresh, 250);
+    try {
+      await request;
+      toast(t("pairDone"));
+    } catch (e) {
+      if (!/^pair/.test(shown)) toast(errText(e));
+      else {
+        pairError = e.message;
+        shown = ""; // the same screen, now with the error
+      }
+    }
+    await refresh();
+  };
+  btn.onclick = () => start(false);
+  testBtn.onclick = () => start(true);
+  view.replaceChildren(
+    screen(
+      { title: t("pairTitle"), body: t("pairBody"), back: () => ((pairError = ""), act("setMode", { mode: null })) },
+      h("div", { class: "card pad" }, h("ol", { class: "steps" }, h("li", {}, t("pairStep1")), h("li", {}, t("pairStep2")), h("li", {}, t("pairStep3"))), error, btn),
+      h("div", { class: "test-box" }, testBtn, h("p", { class: "muted" }, t("pairTestBody"))),
+    ),
   );
+}
+
+/**
+ * Keeps what a list shows in step with the vault: `read(params)` is called again when a sync or
+ * an edit may have changed it, and `draw(result)` only when it did.
+ */
+function follow(read, result, draw) {
+  const isCurrent = drawing();
+  const vaultState = () => JSON.stringify([data.account?.sync, data.account?.lastSyncedAt, data.account?.pending]);
+  let seen = vaultState();
+  let last = JSON.stringify(result);
+  onData = async () => {
+    if (vaultState() === seen) return;
+    seen = vaultState();
+    const next = await read({ auto: true }).catch(() => null);
+    const text = JSON.stringify(next);
+    if (!next || text === last || !isCurrent()) return;
+    last = text;
+    draw(next);
+  };
+}
+
+/**
+ * Redraws a part of the view without taking the focus or the scroll position from the user. The
+ * button that had the focus is found again by the `data-key` around it.
+ */
+function redraw(fn) {
+  const view = $("view");
+  const top = view.scrollTop;
+  const focused = document.activeElement;
+  const key = focused.closest?.("[data-key]")?.dataset.key;
+  const label = focused.getAttribute?.("aria-label");
+  fn();
+  view.scrollTop = top;
+  if (key === undefined || focused.isConnected) return;
+  const box = [...view.querySelectorAll("[data-key]")].find((el) => el.dataset.key === key);
+  const again = box?.matches("button") ? box : [...(box?.querySelectorAll("button") ?? [])].find((el) => el.getAttribute("aria-label") === label);
+  again?.focus({ preventScroll: true });
 }
 
 // ----- Logins
@@ -320,38 +376,42 @@ function loginRow(l, { fill = true } = {}) {
           }
         })
       : null,
-    iconBtn("external", t("openInKeyra"), () => bg("open", { id: l.id }).catch((e) => toast(errText(e)))),
+    data.mode === "app" ? iconBtn("external", t("openInKeyra"), () => bg("open", { id: l.id }).catch((e) => toast(errText(e)))) : null,
   );
   return h(
     "div",
-    { class: "row", title: fill ? t("fillHint") : "", onclick: () => (fill ? fillLogin(l) : copy(l.username, t("username"))) },
+    { class: "row", "data-key": l.id, title: fill ? t("fillHint") : "", onclick: () => (fill ? fillLogin(l) : copy(l.username, t("username"))) },
     siteTile(l.url, l.name),
     h("div", { class: "txt" }, h("div", { class: "t1" }, l.name || siteHost(l.url)), h("div", { class: "t2" }, l.username || t("noUsername"))),
-    l.favorite ? h("span", { class: "star", html: ICON.star }) : null,
+    l.favorite ? h("span", { class: "star", role: "img", title: t("favorite"), "aria-label": t("favorite"), html: ICON.star }) : null,
     acts,
   );
 }
 
 async function renderSite(view) {
+  const isCurrent = drawing();
   const host = siteHost(tab?.url || "");
-  view.replaceChildren(spinner());
   if (!host) {
     view.replaceChildren(emptyCard("login", t("notWebTitle"), t("notWebBody")));
     return;
   }
-  let logins = [];
+  view.replaceChildren(spinner());
+  const read = (params) => bg("tabLogins", { tabId: tab.id, ...params });
+  let logins;
   try {
-    logins = await bg("tabLogins", { tabId: tab.id });
+    logins = await read();
   } catch (e) {
-    view.replaceChildren(errorCard(e));
+    if (isCurrent()) view.replaceChildren(errorCard(e));
     return;
   }
-  const head = h("div", { class: "card list" }, h("div", { class: "row plain" }, siteTile(tab.url, host), h("div", { class: "txt" }, h("div", { class: "t1" }, host), h("div", { class: "t2" }, t("loginsCount", logins.length)))));
-  if (!logins.length) {
-    view.replaceChildren(head, emptyCard("key", t("noLoginsTitle"), t("noLoginsBody")));
-    return;
-  }
-  view.replaceChildren(head, h("div", { class: "section-title" }, t("sectionLogins")), h("div", { class: "card list" }, logins.map((l) => loginRow(l))));
+  if (!isCurrent()) return;
+  const draw = (list) => {
+    const head = h("div", { class: "card list" }, h("div", { class: "row plain" }, siteTile(tab.url, host), h("div", { class: "txt" }, h("div", { class: "t1" }, host), h("div", { class: "t2" }, t("loginsCount", list.length)))));
+    if (!list.length) return view.replaceChildren(head, emptyCard("key", t("noLoginsTitle"), t("noLoginsBody")));
+    view.replaceChildren(head, h("div", { class: "section-title" }, t("sectionLogins")), h("div", { class: "card list" }, list.map((l) => loginRow(l))));
+  };
+  draw(logins);
+  follow(read, logins, (list) => redraw(() => draw(list)));
 }
 
 // ----- Vault
@@ -367,14 +427,17 @@ const fold = (str) =>
     .replace(/[̀-ͯ]/g, "");
 
 async function renderVault(view) {
+  const isCurrent = drawing();
   view.replaceChildren(spinner());
+  const read = (params) => bg("items", params);
   let items;
   try {
-    items = await bg("items");
+    items = await read();
   } catch (e) {
-    view.replaceChildren(errorCard(e));
+    if (isCurrent()) view.replaceChildren(errorCard(e));
     return;
   }
+  if (!isCurrent()) return;
   const input = h("input", { type: "search", placeholder: t("searchPlaceholder"), value: vaultQuery, autofocus: true });
   const list = h("div", { class: "card list" });
   const empty = h("div", { class: "card empty muted" }, t("noResults"));
@@ -391,7 +454,7 @@ async function renderVault(view) {
         .map((c) =>
           h(
             "div",
-            { class: "row", title: t("fillHint"), onclick: () => fillOther("fillCard", c.id) },
+            { class: "row", "data-key": c.id, title: t("fillHint"), onclick: () => fillOther("fillCard", c.id) },
             typeTile("card"),
             h("div", { class: "txt" }, h("div", { class: "t1" }, c.name || c.brand || t("card")), h("div", { class: "t2" }, [c.brand, c.last4 && `•••• ${c.last4}`, c.exp].filter(Boolean).join(" · "))),
             h(
@@ -414,7 +477,7 @@ async function renderVault(view) {
         .map((i) =>
           h(
             "div",
-            { class: "row", title: t("fillHint"), onclick: () => fillOther("fillIdentity", i.id) },
+            { class: "row", "data-key": i.id, title: t("fillHint"), onclick: () => fillOther("fillIdentity", i.id) },
             typeTile("identity"),
             h("div", { class: "txt" }, h("div", { class: "t1" }, i.name || i.fullName), h("div", { class: "t2" }, [i.fullName, i.email].filter(Boolean).join(" · "))),
             h("div", { class: "acts" }, i.email ? iconBtn("copy", t("copyEmail"), () => copy(i.email, t("email"))) : null, iconBtn("fill", t("fill"), () => fillOther("fillIdentity", i.id))),
@@ -429,7 +492,7 @@ async function renderVault(view) {
         ["cards", "card", t("kindCards"), items.cards.length],
         ["identities", "identity", t("kindIdentities"), items.identities.length],
       ].map(([k, type, label, n]) =>
-        h("button", { class: `cat${vaultKind === k ? " active" : ""}`, type: "button", onclick: () => ((vaultKind = k), draw()) }, typeTile(type, "sm"), h("span", { class: "name" }, label), h("span", { class: "n" }, n)),
+        h("button", { class: `cat${vaultKind === k ? " active" : ""}`, "data-key": k, type: "button", onclick: () => ((vaultKind = k), redraw(draw)) }, typeTile(type, "sm"), h("span", { class: "name" }, label), h("span", { class: "n" }, n)),
       ),
     );
   };
@@ -437,6 +500,10 @@ async function renderVault(view) {
   view.replaceChildren(h("label", { class: "field", html: ICON.search }, input), cats, list, empty);
   draw();
   input.focus();
+  follow(read, items, (next) => {
+    items = next;
+    redraw(draw);
+  });
 }
 
 async function fillOther(type, id) {
@@ -463,7 +530,9 @@ function colored(pw) {
 }
 
 async function renderGenerator(view) {
+  const isCurrent = drawing();
   const settings = await getSettings();
+  if (!isCurrent()) return;
   let opts = settings.generator;
   let password = generate(opts);
   let saved = false;
@@ -615,7 +684,10 @@ async function renderGenerator(view) {
 // ----- Settings
 
 async function renderSettings(view) {
+  const isCurrent = drawing();
   const settings = await getSettings();
+  const shortcuts = await chrome.commands.getAll().catch(() => []);
+  if (!isCurrent()) return;
   const row = (key, label, desc) =>
     h(
       "div",
@@ -661,32 +733,69 @@ async function renderSettings(view) {
   };
   drawNever();
 
-  const connection = pairing
-    ? h(
+  const { pairing } = data;
+  const connection = () => [
+    h("div", { class: "section-title" }, t("sectionConnection")),
+    pairing
+      ? h(
+          "div",
+          { class: "card list" },
+          h(
+            "div",
+            { class: "row plain" },
+            h("span", { class: "tile plain", html: ICON.plug }),
+            h("div", { class: "txt" }, h("div", { class: "t1" }, pairing.name), h("div", { class: "t2" }, t("pairedSince", new Date(pairing.pairedAt).toLocaleDateString(chrome.i18n.getUILanguage())))),
+            h(
+              "button",
+              {
+                class: "btn danger",
+                type: "button",
+                onclick: async () => {
+                  await bg("unpair");
+                  toast(t("unpaired"));
+                  current = "site";
+                  await refresh();
+                },
+              },
+              t("unpair"),
+            ),
+          ),
+        )
+      : h("div", { class: "card pad muted" }, t("stateUnpaired")),
+    h("button", { class: "btn", type: "button", html: ICON.signIn, onclick: openSignIn }, t("chooseAccount")),
+  ];
+
+  const account = () => {
+    const { email, server } = data.account;
+    const select = h(
+      "select",
+      { "aria-label": t("autoLock"), onchange: () => setSettings({ autoLockMinutes: Number(select.value) }) },
+      AUTO_LOCK_MINUTES.map((n) => h("option", { value: n, selected: n === settings.autoLockMinutes }, n ? t("minutes", n) : t("autoLockBrowser"))),
+    );
+    const broken = h("p", { class: "muted note" });
+    onData = () => {
+      broken.hidden = !data.account.broken;
+      broken.textContent = t("brokenEntries", data.account.broken);
+    };
+    onData();
+    return [
+      h("div", { class: "section-title" }, t("sectionAccount")),
+      h(
         "div",
         { class: "card list" },
         h(
           "div",
           { class: "row plain" },
-          h("span", { class: "tile plain", html: ICON.plug }),
-          h("div", { class: "txt" }, h("div", { class: "t1" }, pairing.name), h("div", { class: "t2" }, t("pairedSince", new Date(pairing.pairedAt).toLocaleDateString(chrome.i18n.getUILanguage())))),
-          h(
-            "button",
-            {
-              class: "btn danger",
-              type: "button",
-              onclick: async () => {
-                await bg("unpair");
-                await refreshState();
-                toast(t("unpaired"));
-                go("site");
-              },
-            },
-            t("unpair"),
-          ),
+          h("span", { class: "tile plain", html: ICON.user }),
+          h("div", { class: "txt" }, h("div", { class: "t1" }, email), h("div", { class: "t2" }, server)),
+          h("button", { class: "btn danger", type: "button", onclick: openSignOut }, t("signOut")),
         ),
-      )
-    : h("div", { class: "card pad muted" }, t("stateUnpaired"));
+      ),
+      broken,
+      h("p", { class: "muted note" }, t("switchToApp")),
+      h("div", { class: "card" }, h("div", { class: "opt" }, h("div", {}, h("div", { class: "lbl" }, t("autoLock")), h("div", { class: "muted" }, t("autoLockDesc"))), select)),
+    ];
+  };
 
   const testResults = h("div", { class: "group" });
   const testBtn = h("button", { class: "btn", type: "button", html: ICON.flask }, t("testRun"));
@@ -706,7 +815,7 @@ async function renderSettings(view) {
               { class: `check ${x.ok ? "ok" : "fail"}` },
               h("span", { class: "mark", html: x.ok ? ICON.check : ICON.x }),
               h("span", { class: "lbl" }, t(x.key)),
-              h("span", { class: "muted" }, x.ok ? x.detail : t(`err_${x.detail}`) || x.detail),
+              h("span", { class: "muted" }, x.ok ? x.detail : errorText(x.detail)),
             ),
           ),
         ),
@@ -718,7 +827,6 @@ async function renderSettings(view) {
     testBtn.disabled = false;
   };
 
-  const shortcuts = await chrome.commands.getAll().catch(() => []);
   const shortcutRows = shortcuts.map((c) =>
     h("div", { class: "opt" }, h("div", { class: "lbl" }, c.name === "_execute_action" ? t("cmdOpen") : c.description), c.shortcut ? h("kbd", {}, c.shortcut) : h("span", { class: "muted" }, t("shortcutNotSet"))),
   );
@@ -729,8 +837,7 @@ async function renderSettings(view) {
 
   view.replaceChildren(
     h("div", { class: "page-title" }, iconBtn("back", t("back"), () => go(localStorage.getItem("tab") || "site")), t("settingsTitle")),
-    h("div", { class: "section-title" }, t("sectionConnection")),
-    connection,
+    ...(data.account ? account() : connection()),
     h("div", { class: "section-title" }, t("sectionTest")),
     testBtn,
     testResults,
@@ -757,11 +864,17 @@ async function init() {
   gear.title = t("settingsTitle");
   gear.onclick = () => go(current === "settings" ? localStorage.getItem("tab") || "site" : "settings");
   document.documentElement.lang = chrome.i18n.getUILanguage();
+  updateFooter = renderFooter($("footer"), { sync: () => syncNow(), lock: () => act("lock"), relogin: openSignIn, signOut: openSignOut });
 
-  [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  renderHeader();
-  await refreshState();
-  render();
+  [[tab]] = await Promise.all([chrome.tabs.query({ active: true, currentWindow: true }), load()]);
+  update();
+  if (data.account && data.state === "unlocked") void syncNow({ auto: true });
+
+  // One question at a time: the app may take seconds to answer that it is closed.
+  for (;;) {
+    await new Promise((r) => setTimeout(r, POLL_MS));
+    await refresh();
+  }
 }
 
 init();

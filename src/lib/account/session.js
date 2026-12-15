@@ -16,13 +16,11 @@
 // Locks: `store.exclusive` outside, `withState` inside, never the other way around.
 import { KeyraError, browserName } from "../keyra.js";
 import { getSettings } from "../settings.js";
-import { createClient, login, login2fa, parseServer } from "./api.js";
+import { DEFAULT_SERVER, createClient, login, login2fa, parseServer } from "./api.js";
 import { b64, deriveKeys, open, seal, unb64, unwrapVaultKey } from "./crypto.js";
 import { handleRequest } from "./requests.js";
 import { keyOf, openStore } from "./store.js";
 import { loadItems, queueItem, syncOnce } from "./sync.js";
-
-export const DEFAULT_SERVER = "https://api.keyra.live";
 
 const REFRESH_AAD = "keyra-ext-refresh-v1";
 const SECRETS = ["vaultKey", "accessToken", "lastActivity", "signIn2fa"];
@@ -604,7 +602,7 @@ function syncClient(session) {
  */
 export async function accountState() {
   const waiting = await waitingSignIn();
-  const account2fa = waiting && { email: waiting.email };
+  const account2fa = waiting && { email: waiting.email, server: waiting.server };
   const account = await getAccount();
   if (!account) return { state: "signed_out", account: null, account2fa };
 

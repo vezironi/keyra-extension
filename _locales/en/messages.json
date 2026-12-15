@@ -30,7 +30,7 @@
     "message": "The extension isn't connected to Keyra."
   },
   "err_unauthorized": {
-    "message": "This browser's connection was removed."
+    "message": "This browser's access is no longer valid."
   },
   "err_forbidden": {
     "message": "Not allowed on this page."
@@ -61,6 +61,63 @@
   },
   "err_sync_failed": {
     "message": "Syncing failed. Try again later."
+  },
+  "err_invalid_credentials": {
+    "message": "Wrong email or master password."
+  },
+  "err_wrong_password": {
+    "message": "Incorrect master password."
+  },
+  "err_invalid_code": {
+    "message": "The code is wrong or has expired."
+  },
+  "err_invalid_challenge": {
+    "message": "The verification expired. Sign in again."
+  },
+  "err_invalid_email": {
+    "message": "Enter a valid email address."
+  },
+  "err_invalid_server": {
+    "message": "Invalid server address. It must start with https:// (http://localhost for local testing)."
+  },
+  "err_invalid_request": {
+    "message": "The server rejected the request as invalid."
+  },
+  "err_payload_too_large": {
+    "message": "The request is too large for the server."
+  },
+  "err_weak_kdf": {
+    "message": "The server sent unsupported encryption settings."
+  },
+  "err_bad_response": {
+    "message": "The server sent an unexpected response."
+  },
+  "err_rate_limited": {
+    "message": "Too many attempts. Wait a little and try again."
+  },
+  "err_server": {
+    "message": "Something went wrong on the server. Try again in a moment."
+  },
+  "err_server_offline": {
+    "message": "Couldn't reach the server. Check your internet connection."
+  },
+  "err_account_exists": {
+    "message": "An account is already signed in on this browser. Sign out of it first."
+  },
+  "err_vault_changed": {
+    "message": "This account now has a different vault on the server; it may have been deleted and created again. Sign out here first, then sign in."
+  },
+  "err_unsynced": {
+    "message": "There are unsynced changes. Sync first."
+  },
+  "err_cancelled": {
+    "message": "The sign-in was cancelled. Try again."
+  },
+  "err_no_permission": {
+    "message": "Without access to this address the extension can't reach the server. Try again and allow it."
+  },
+  "err_unsupported": {
+    "message": "Not available while signed in to an account."
   },
   "err_unknown": {
     "message": "Something went wrong."
@@ -111,10 +168,10 @@
     "message": "Keyra must be running with the browser extension allowed"
   },
   "menuUnpaired": {
-    "message": "Not connected to Keyra"
+    "message": "Keyra isn't set up yet"
   },
   "menuUnpairedSub": {
-    "message": "Click the extension icon to connect"
+    "message": "Click the extension icon to sign in or connect"
   },
   "noUsername": {
     "message": "(no username)"
@@ -451,5 +508,149 @@
   },
   "testSomeFailed": {
     "message": "Some steps failed. See the reason on the red rows."
+  },
+  "unlockKeyra": {
+    "message": "Unlock Keyra"
+  },
+  "welcomeTitle": {
+    "message": "Welcome to Keyra"
+  },
+  "welcomeBody": {
+    "message": "Choose how you want to use your vault."
+  },
+  "chooseAccount": {
+    "message": "Sign in with your Keyra account"
+  },
+  "chooseAccountBody": {
+    "message": "Works without the app. Your vault is stored encrypted on the Keyra server and syncs across your devices."
+  },
+  "chooseApp": {
+    "message": "Connect to the app on this computer"
+  },
+  "chooseAppBody": {
+    "message": "Uses the vault open in the Keyra app. The app has to be running."
+  },
+  "signIn": {
+    "message": "Sign in"
+  },
+  "signInBody": {
+    "message": "Sign in with your Keyra account's email and master password."
+  },
+  "signInNote": {
+    "message": "No account yet, or forgot your password? Use the Keyra app."
+  },
+  "masterPassword": {
+    "message": "Master password"
+  },
+  "show": {
+    "message": "Show"
+  },
+  "hide": {
+    "message": "Hide"
+  },
+  "advanced": {
+    "message": "Advanced"
+  },
+  "serverAddress": {
+    "message": "Server address"
+  },
+  "serverHint": {
+    "message": "Change this only if you run your own Keyra server."
+  },
+  "codeBody": {
+    "message": "Enter the 6-digit code from your authenticator app."
+  },
+  "verify": {
+    "message": "Verify"
+  },
+  "unlockTitle": {
+    "message": "Vault locked"
+  },
+  "accountAs": {
+    "message": "Account: $1"
+  },
+  "unlock": {
+    "message": "Unlock"
+  },
+  "unlocking": {
+    "message": "Unlocking…"
+  },
+  "reloginTitle": {
+    "message": "Sign in again"
+  },
+  "reloginBody": {
+    "message": "Your session has expired. Enter your master password to keep syncing. You can keep using your vault offline meanwhile."
+  },
+  "reloginNotice": {
+    "message": "Your session has expired. Your vault still works, but it isn't syncing."
+  },
+  "syncSyncing": {
+    "message": "Syncing…"
+  },
+  "syncError": {
+    "message": "Sync failed: $1"
+  },
+  "syncRelogin": {
+    "message": "Sign-in required"
+  },
+  "syncedAgo": {
+    "message": "Synced $1"
+  },
+  "syncNever": {
+    "message": "Not synced yet"
+  },
+  "unsyncedCount": {
+    "message": "Unsynced changes: $1"
+  },
+  "syncNow": {
+    "message": "Sync now"
+  },
+  "lock": {
+    "message": "Lock"
+  },
+  "appConnected": {
+    "message": "Connected to the app"
+  },
+  "signOut": {
+    "message": "Sign out"
+  },
+  "signOutBody": {
+    "message": "Your account will be removed from this browser. Your data stays on the server; sign in again to get it back."
+  },
+  "unsyncedTitle": {
+    "message": "There are unsynced changes"
+  },
+  "unsyncedBody": {
+    "message": "Changes that haven't reached the server yet: $1. Signing out would lose them."
+  },
+  "signOutAnyway": {
+    "message": "Sign out anyway"
+  },
+  "cancel": {
+    "message": "Cancel"
+  },
+  "favorite": {
+    "message": "Favorite"
+  },
+  "sectionAccount": {
+    "message": "Account"
+  },
+  "autoLock": {
+    "message": "Auto-lock"
+  },
+  "autoLockDesc": {
+    "message": "The vault locks after this much inactivity."
+  },
+  "minutes": {
+    "message": "$1 minutes"
+  },
+  "autoLockBrowser": {
+    "message": "When the browser closes"
+  },
+  "brokenEntries": {
+    "message": "Entries that couldn't be read: $1. They are kept as they are."
+  },
+  "switchToApp": {
+    "message": "To connect to the app on this computer instead, sign out first."
   }
 }

@@ -110,7 +110,8 @@ body {
   overflow: hidden;
 }
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
 }
@@ -508,6 +509,74 @@ svg {
   cursor: pointer;
 }
 
+/* A form's label above its field */
+.labelled {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.labelled label {
+  color: var(--fg-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.labelled .icon-btn {
+  margin-right: -8px;
+}
+.field input:read-only {
+  color: var(--muted);
+}
+.digits {
+  font-family: var(--mono);
+  letter-spacing: 0.3em;
+}
+details > :not(summary) {
+  margin-top: 10px;
+}
+details > .muted {
+  margin-top: 6px;
+}
+summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: max-content;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+summary:hover {
+  color: var(--fg);
+}
+.chevron {
+  width: 14px;
+  height: 14px;
+  transform: rotate(-90deg);
+  transition: transform 0.15s;
+}
+[open] > summary .chevron {
+  transform: none;
+}
+.link {
+  align-self: center;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.link:hover {
+  color: var(--fg);
+}
+.center {
+  text-align: center;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -556,12 +625,22 @@ svg {
   }
 }
 
+.btn .spin {
+  border-color: rgb(255 255 255 / 0.4);
+  border-top-color: currentColor;
+}
+
 /* Full-view screens, as the app's lock screen */
 .screen {
   display: flex;
   flex-direction: column;
   gap: 12px;
   margin: auto 0;
+}
+.screen-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 .screen .logo {
   width: 44px;
@@ -582,6 +661,43 @@ svg {
   color: var(--muted);
   font-size: 13.5px;
   font-weight: 500;
+}
+/* One of two ways to start */
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: none;
+  text-align: left;
+  transition: background 0.15s;
+}
+.choice:hover {
+  background: var(--hover);
+}
+.choice.primary {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 5%, transparent);
+}
+.choice.primary:hover {
+  background: color-mix(in srgb, var(--brand) 10%, transparent);
+}
+.choice .glyph {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  color: var(--fg-2);
+}
+.choice .t1,
+.choice .muted {
+  display: block;
+}
+.choice .t1 {
+  margin-bottom: 2px;
+  font-weight: 600;
 }
 .steps {
   display: flex;
@@ -733,6 +849,19 @@ svg {
   font-weight: 600;
 }
 
+.opt select {
+  flex: none;
+  max-width: 180px;
+  height: 32px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.note {
+  padding: 0 4px;
+}
+
 /* Slider; the filled part ends at --pos */
 input[type="range"] {
   appearance: none;
@@ -799,6 +928,174 @@ input[type="range"]::-moz-range-thumb {
   transform: translateX(14px);
 }
 
+/* Footer: who is connected and how syncing goes */
+.footer {
+  position: relative;
+  flex: none;
+  border-top: 1px solid var(--line);
+}
+.who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 54px;
+  padding: 8px 14px;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+button.who:hover,
+button.who[aria-expanded="true"] {
+  background: var(--hover);
+}
+button.who:focus-visible {
+  outline-offset: -2px;
+}
+.avatar {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #8a93aa, #6f7891);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.avatar svg {
+  width: 16px;
+  height: 16px;
+}
+.who .txt {
+  flex: 1;
+  min-width: 0;
+}
+.who .t1 {
+  display: block;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.who .t2 {
+  display: flex;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-top: 5.5px;
+  border-radius: 50%;
+  background: var(--fg-4);
+}
+.dot.ok {
+  background: var(--ok);
+}
+.dot.warn,
+.dot.busy {
+  background: var(--warn);
+}
+.dot.busy {
+  animation: pulse 2s ease-in-out infinite;
+}
+.dot.bad {
+  background: var(--danger);
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+.menu {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 10px;
+  z-index: 1;
+  min-width: 210px;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.16);
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  text-align: left;
+}
+.item:hover,
+.item:focus-visible {
+  background: var(--hover);
+}
+.item:focus-visible {
+  outline-offset: -2px;
+}
+.item svg {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn-fg);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.notice .btn {
+  flex: none;
+  color: var(--fg);
+}
+
+/* A question over the popup */
+.dialog {
+  width: calc(100% - 40px);
+  padding: 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.24);
+}
+.dialog::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+.dialog h2 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.dialog p {
+  margin: 0 0 16px;
+  color: var(--fg-2);
+  font-size: 13.5px;
+}
+.dialog .error {
+  color: var(--danger);
+}
+.dialog .btns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* Toast */
 .toast {
   position: fixed;
@@ -819,6 +1116,9 @@ input[type="range"]::-moz-range-thumb {
     opacity 0.18s,
     transform 0.18s;
   box-shadow: 0 4px 12px rgb(0 0 0 / 0.16);
+}
+.footer:not([hidden]) ~ .toast {
+  bottom: 68px;
 }
 .toast.on {
   opacity: 1;

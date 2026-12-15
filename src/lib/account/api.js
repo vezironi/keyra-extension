@@ -3,6 +3,8 @@
 import { KeyraError } from "../keyra.js";
 import { checkKdf, deriveKeys } from "./crypto.js";
 
+export const DEFAULT_SERVER = "https://api.keyra.live";
+
 const TIMEOUT_MS = 20000;
 
 export class ApiError extends KeyraError {}

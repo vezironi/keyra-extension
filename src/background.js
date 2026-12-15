@@ -6,7 +6,7 @@
 // trusted extension page and may fill any item the user picks.
 
 import * as account from "./lib/account/session.js";
-import { KeyraError, browserName, connectionState, getPairing, pair, unpair } from "./lib/keyra.js";
+import { KeyraError, browserName, connectionState, errorText, getPairing, pair, unpair } from "./lib/keyra.js";
 import { call, getMode, setMode } from "./lib/source.js";
 import { getSettings, setSettings } from "./lib/settings.js";
 import { generate } from "./lib/generator.js";
@@ -333,7 +333,7 @@ async function autofillTab(tab) {
   } catch (e) {
     const code = codeOf(e);
     if (code === "locked") void show().catch(() => {});
-    toast(tab.id, t(`err_${code}`) || t("err_unknown"));
+    toast(tab.id, errorText(code));
   }
 }
 
@@ -442,12 +442,12 @@ async function popupState() {
   };
 }
 
-// Everything the popup sends restarts the auto-lock, except what it sends on its own and what
-// must lock without waiting for anything.
+// Everything the popup sends restarts the auto-lock, except what it sends on its own (these, and
+// anything marked `auto`) and what must lock without waiting for anything.
 const NO_TOUCH = new Set(["state", "sync", "lock", "signOut"]);
 
 async function fromPopup(msg) {
-  if (!NO_TOUCH.has(msg.type)) await account.touch();
+  if (!NO_TOUCH.has(msg.type) && msg.auto !== true) await account.touch();
   const tab = msg.tabId !== undefined ? await chrome.tabs.get(msg.tabId) : null;
   switch (msg.type) {
     case "state":

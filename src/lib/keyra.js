@@ -9,6 +9,15 @@ export class KeyraError extends Error {
   }
 }
 
+/**
+ * The text of an error code, whatever the code is. getMessage() gives "" for a missing key;
+ * the `t()` helpers give the key itself, so they can't be used to look for a fallback.
+ */
+export function errorText(code) {
+  const key = /^http_\d+$/.test(code) || code === "internal_error" ? "server" : code;
+  return chrome.i18n.getMessage(`err_${key}`) || chrome.i18n.getMessage("err_unknown");
+}
+
 async function post(body, timeoutMs) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);

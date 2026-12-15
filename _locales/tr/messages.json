@@ -30,7 +30,7 @@
     "message": "Eklenti Keyra'ya bağlı değil."
   },
   "err_unauthorized": {
-    "message": "Bu tarayıcının bağlantısı kaldırılmış."
+    "message": "Bu tarayıcının erişimi artık geçerli değil."
   },
   "err_forbidden": {
     "message": "Bu sayfa için izin verilmedi."
@@ -61,6 +61,63 @@
   },
   "err_sync_failed": {
     "message": "Senkronizasyon başarısız. Daha sonra tekrar dene."
+  },
+  "err_invalid_credentials": {
+    "message": "E-posta ya da ana parola hatalı."
+  },
+  "err_wrong_password": {
+    "message": "Ana parola hatalı."
+  },
+  "err_invalid_code": {
+    "message": "Kod hatalı ya da süresi dolmuş."
+  },
+  "err_invalid_challenge": {
+    "message": "Doğrulamanın süresi doldu. Yeniden giriş yap."
+  },
+  "err_invalid_email": {
+    "message": "Geçerli bir e-posta adresi gir."
+  },
+  "err_invalid_server": {
+    "message": "Sunucu adresi geçersiz. https:// ile başlamalı (yerel test için http://localhost)."
+  },
+  "err_invalid_request": {
+    "message": "Sunucu isteği geçersiz buldu."
+  },
+  "err_payload_too_large": {
+    "message": "İstek sunucu için çok büyük."
+  },
+  "err_weak_kdf": {
+    "message": "Sunucu desteklenmeyen şifreleme ayarları gönderdi."
+  },
+  "err_bad_response": {
+    "message": "Sunucudan beklenmeyen bir yanıt geldi."
+  },
+  "err_rate_limited": {
+    "message": "Çok fazla deneme yapıldı. Biraz bekleyip tekrar dene."
+  },
+  "err_server": {
+    "message": "Sunucuda bir hata oluştu. Biraz sonra tekrar dene."
+  },
+  "err_server_offline": {
+    "message": "Sunucuya ulaşılamadı. İnternet bağlantını kontrol et."
+  },
+  "err_account_exists": {
+    "message": "Bu tarayıcıda zaten bir hesaba giriş yapılmış. Önce o hesaptan çıkış yap."
+  },
+  "err_vault_changed": {
+    "message": "Bu hesabın sunucudaki kasası artık farklı; hesap silinip yeniden oluşturulmuş olabilir. Önce buradan çıkış yap, sonra giriş yap."
+  },
+  "err_unsynced": {
+    "message": "Henüz senkronize edilmemiş değişiklikler var. Önce senkronize et."
+  },
+  "err_cancelled": {
+    "message": "Giriş iptal edildi. Tekrar dene."
+  },
+  "err_no_permission": {
+    "message": "Bu adrese erişim izni olmadan eklenti sunucuya ulaşamaz. Tekrar dene ve izin ver."
+  },
+  "err_unsupported": {
+    "message": "Hesapla oturum açıkken kullanılamaz."
   },
   "err_unknown": {
     "message": "Bir hata oluştu."
@@ -111,10 +168,10 @@
     "message": "Keyra açık ve tarayıcı eklentisine izin verilmiş olmalı"
   },
   "menuUnpaired": {
-    "message": "Keyra'ya bağlı değil"
+    "message": "Keyra henüz ayarlanmadı"
   },
   "menuUnpairedSub": {
-    "message": "Bağlanmak için eklenti simgesine tıkla"
+    "message": "Giriş yapmak veya bağlanmak için eklenti simgesine tıkla"
   },
   "noUsername": {
     "message": "(kullanıcı adı yok)"
@@ -451,5 +508,149 @@
   },
   "testSomeFailed": {
     "message": "Bazı adımlar başarısız. Kırmızı satırlardaki nedene bak."
+  },
+  "unlockKeyra": {
+    "message": "Keyra'nın kilidini aç"
+  },
+  "welcomeTitle": {
+    "message": "Keyra'ya hoş geldin"
+  },
+  "welcomeBody": {
+    "message": "Kasanı nasıl kullanmak istediğini seç."
+  },
+  "chooseAccount": {
+    "message": "Keyra hesabınla giriş yap"
+  },
+  "chooseAccountBody": {
+    "message": "Uygulama olmadan da çalışır. Kasan şifreli olarak Keyra sunucusunda saklanır ve cihazların arasında eşitlenir."
+  },
+  "chooseApp": {
+    "message": "Bilgisayardaki uygulamaya bağlan"
+  },
+  "chooseAppBody": {
+    "message": "Keyra uygulamasında açık olan kasayı kullanır. Uygulamanın çalışıyor olması gerekir."
+  },
+  "signIn": {
+    "message": "Giriş yap"
+  },
+  "signInBody": {
+    "message": "Keyra hesabının e-postası ve ana parolasıyla giriş yap."
+  },
+  "signInNote": {
+    "message": "Hesabın yok mu? Parolanı mı unuttun? Keyra uygulamasını kullan."
+  },
+  "masterPassword": {
+    "message": "Ana parola"
+  },
+  "show": {
+    "message": "Göster"
+  },
+  "hide": {
+    "message": "Gizle"
+  },
+  "advanced": {
+    "message": "Gelişmiş"
+  },
+  "serverAddress": {
+    "message": "Sunucu adresi"
+  },
+  "serverHint": {
+    "message": "Yalnızca kendi Keyra sunucunu kullanıyorsan değiştir."
+  },
+  "codeBody": {
+    "message": "Doğrulayıcı uygulamandaki 6 haneli kodu gir."
+  },
+  "verify": {
+    "message": "Doğrula"
+  },
+  "unlockTitle": {
+    "message": "Kasa kilitli"
+  },
+  "accountAs": {
+    "message": "Hesap: $1"
+  },
+  "unlock": {
+    "message": "Kilidi aç"
+  },
+  "unlocking": {
+    "message": "Açılıyor…"
+  },
+  "reloginTitle": {
+    "message": "Yeniden giriş yap"
+  },
+  "reloginBody": {
+    "message": "Oturumunun süresi doldu. Senkronizasyona devam etmek için ana parolanı gir. Bu sırada kasanı çevrimdışı kullanmaya devam edebilirsin."
+  },
+  "reloginNotice": {
+    "message": "Oturumunun süresi doldu. Kasan çalışmaya devam ediyor ama senkronize edilmiyor."
+  },
+  "syncSyncing": {
+    "message": "Senkronize ediliyor…"
+  },
+  "syncError": {
+    "message": "Senkronizasyon başarısız: $1"
+  },
+  "syncRelogin": {
+    "message": "Yeniden giriş gerekli"
+  },
+  "syncedAgo": {
+    "message": "Senkronize edildi $1"
+  },
+  "syncNever": {
+    "message": "Henüz senkronize edilmedi"
+  },
+  "unsyncedCount": {
+    "message": "Senkronize edilmemiş değişiklik: $1"
+  },
+  "syncNow": {
+    "message": "Şimdi senkronize et"
+  },
+  "lock": {
+    "message": "Kilitle"
+  },
+  "appConnected": {
+    "message": "Uygulamaya bağlı"
+  },
+  "signOut": {
+    "message": "Çıkış yap"
+  },
+  "signOutBody": {
+    "message": "Hesabın bu tarayıcıdan kaldırılacak. Verilerin sunucuda kalır; yeniden giriş yaparak geri alırsın."
+  },
+  "unsyncedTitle": {
+    "message": "Senkronize edilmemiş değişiklikler var"
+  },
+  "unsyncedBody": {
+    "message": "Henüz sunucuya ulaşmayan değişiklik sayısı: $1. Çıkış yaparsan kaybolurlar."
+  },
+  "signOutAnyway": {
+    "message": "Yine de çıkış yap"
+  },
+  "cancel": {
+    "message": "Vazgeç"
+  },
+  "favorite": {
+    "message": "Favori"
+  },
+  "sectionAccount": {
+    "message": "Hesap"
+  },
+  "autoLock": {
+    "message": "Otomatik kilit"
+  },
+  "autoLockDesc": {
+    "message": "Bu süre boyunca hareket olmazsa kasa kilitlenir."
+  },
+  "minutes": {
+    "message": "$1 dakika"
+  },
+  "autoLockBrowser": {
+    "message": "Tarayıcı kapanınca"
+  },
+  "brokenEntries": {
+    "message": "Okunamayan kayıt: $1. Olduğu gibi saklanıyorlar."
+  },
+  "switchToApp": {
+    "message": "Bunun yerine bilgisayardaki uygulamaya bağlanmak için önce çıkış yap."
   }
 }

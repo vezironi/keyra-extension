@@ -9,6 +9,9 @@
   const isTop = window === window.top;
   const t = (key, ...subs) => chrome.i18n.getMessage(key, subs.map(String)) || key;
 
+  /** errorText() of lib/keyra.js, which a content script can't import. */
+  const errorText = (code) => chrome.i18n.getMessage(`err_${code}`) || t("err_unknown");
+
   function send(msg) {
     return new Promise((resolve) => {
       try {
@@ -594,7 +597,7 @@
     if (entry.type === "login") {
       const res = await send({ type: "fillFromMenu", id: entry.id });
       if (!res.ok) {
-        toast(t(`err_${res.error}`) || t("err_unknown"));
+        toast(errorText(res.error));
         return;
       }
       const r = fillLogin(res.result, target);
@@ -719,7 +722,7 @@
     const later = el("button", "btn");
     later.textContent = t("barNotNow");
     const open = el("button", "btn");
-    open.textContent = t("openKeyra");
+    open.textContent = t("unlockKeyra");
     open.style.display = p.locked ? "" : "none";
     const save = el("button", "btn primary");
     save.textContent = t(p.kind === "update" ? "barUpdate" : "barSave");
@@ -737,7 +740,7 @@
       if (action !== "save") return close();
       if (!res.ok) {
         for (const b of [never, later, save, open]) b.disabled = false;
-        note.textContent = res.error === "locked" ? t("barLocked") : t(`err_${res.error}`) || t("err_unknown");
+        note.textContent = res.error === "locked" ? t("barLocked") : errorText(res.error);
         note.style.display = "block";
         open.style.display = res.error === "locked" ? "" : "none";
         return;
